@@ -6,65 +6,77 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Gridiron Lab">
-<meta name="theme-color" content="#0e1113">
+<meta name="theme-color" content="#0a0d10">
 <title>Gridiron Lab — NFL matchup analytics</title>
 <meta name="description" content="NFL matchup analysis and Monte Carlo game simulation with live ESPN data.">
 <style>
-:root{--bg:#0e1113;--p1:#171b1f;--p2:#1f252a;--line:#2a3238;--ink:#e9eef2;--mut:#93a1ab;--acc:#4da3ff;--good:#35d08a;--bad:#ff5d52;--warn:#ffb547;--est:#c792ff}
-*{box-sizing:border-box;min-width:0}
-html{-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text","Inter",system-ui,sans-serif;overflow-x:clip;padding-bottom:calc(70px + env(safe-area-inset-bottom))}
+:root{--bg:#0a0d10;--s1:#12161b;--s2:#191f26;--s3:#222a33;--line:#ffffff12;--line2:#ffffff20;--ink:#eef2f6;--mut:#9aa6b2;--dim:#66727e;--acc:#3d9bff;--acc2:#3d9bff26;--good:#2fd27f;--bad:#ff5c5c;--warn:#ffb020;--est:#c08cff;--p1:var(--s1);--p2:var(--s2);--r:16px}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html{-webkit-text-size-adjust:100%;scroll-padding-top:70px}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text","Inter",system-ui,sans-serif;font-variant-numeric:tabular-nums;overflow-x:clip;padding-bottom:calc(92px + env(safe-area-inset-bottom))}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
-a{color:var(--acc)}
-h1{font-size:24px;line-height:1.15;margin:4px 0 10px}h2{font-size:18px;margin:18px 0 8px}h3{font-size:15px;margin:12px 0 6px;color:var(--mut)}
-header{position:sticky;top:0;z-index:20;background:rgba(14,17,19,.94);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--line);padding:calc(env(safe-area-inset-top) + 8px) 14px 8px;display:flex;align-items:center;gap:10px}
-header b{font-size:17px;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-main{padding:12px 14px 30px;max-width:980px;margin:0 auto}
-nav.tab{position:fixed;bottom:0;left:0;right:0;z-index:20;display:grid;grid-template-columns:repeat(5,1fr);background:rgba(23,27,31,.97);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
-nav.tab a{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:56px;font-size:11px;color:var(--mut);text-decoration:none;gap:2px}
-nav.tab a.on{color:var(--acc)}nav.tab svg{width:22px;height:22px}
-button,select,input{font:inherit;font-size:16px;color:var(--ink);background:var(--p2);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:8px 12px}
-button{cursor:pointer;font-weight:600}button.pri{background:var(--acc);border-color:var(--acc);color:#04111f}button.sm{min-height:36px;font-size:14px;padding:5px 10px}
+a{color:var(--acc);text-decoration:none}
+h1{font-size:22px;line-height:1.2;margin:2px 0 6px;font-weight:750;letter-spacing:-.01em}h2{font-size:17px;line-height:1.3;margin:22px 0 8px;font-weight:700;letter-spacing:-.005em}h3{font-size:13px;margin:14px 0 6px;color:var(--mut);font-weight:650}
+header{position:sticky;top:0;z-index:20;background:rgba(10,13,16,.86);backdrop-filter:saturate(1.4) blur(14px);-webkit-backdrop-filter:saturate(1.4) blur(14px);border-bottom:1px solid var(--line);padding:calc(env(safe-area-inset-top) + 6px) 12px 6px;display:flex;align-items:center;gap:8px;min-height:52px}
+header b{font-size:16px;font-weight:700;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header .ib{min-height:38px;min-width:38px;padding:0;display:grid;place-items:center;background:transparent;border:0;font-size:20px;color:var(--ink)}
+main{padding:12px 14px 24px;max-width:1000px;margin:0 auto;animation:fade .18s ease-out}
+@keyframes fade{from{opacity:.0;transform:translateY(4px)}to{opacity:1;transform:none}}
+nav.tab{position:fixed;bottom:0;left:0;right:0;z-index:20;display:grid;grid-template-columns:repeat(5,1fr);background:rgba(14,18,22,.9);backdrop-filter:saturate(1.4) blur(14px);-webkit-backdrop-filter:saturate(1.4) blur(14px);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav.tab a{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:54px;font-size:10.5px;font-weight:600;color:var(--dim);gap:3px}
+nav.tab a.on{color:var(--acc)}nav.tab svg{width:23px;height:23px}
+button,select,input{font:inherit;font-size:16px;color:var(--ink);background:var(--s2);border:1px solid var(--line2);border-radius:12px;min-height:44px;padding:8px 12px}
+select{appearance:none;-webkit-appearance:none;padding-right:30px;background-image:linear-gradient(45deg,transparent 50%,var(--mut) 50%),linear-gradient(135deg,var(--mut) 50%,transparent 50%);background-position:calc(100% - 16px) 52%,calc(100% - 11px) 52%;background-size:5px 5px;background-repeat:no-repeat}
+button{cursor:pointer;font-weight:650;transition:transform .08s,background .15s}button:active{transform:scale(.97)}button.pri{background:var(--acc);border-color:var(--acc);color:#02101f}button.sm{min-height:36px;font-size:14px;padding:5px 12px;border-radius:10px}
 button:disabled{opacity:.45}
+input[type=checkbox]{accent-color:var(--acc)}input[type=range]{accent-color:var(--acc)}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.card{background:var(--p1);border:1px solid var(--line);border-radius:14px;padding:12px;margin:10px 0}
-details.card>summary{cursor:pointer;font-weight:700;list-style:none;display:flex;justify-content:space-between;align-items:center;min-height:30px}
-details.card>summary::after{content:"＋";color:var(--mut)}details.card[open]>summary::after{content:"－"}
+.card{background:var(--s1);border:1px solid var(--line);border-radius:var(--r);padding:14px;margin:10px 0}
+details.card>summary{cursor:pointer;font-weight:700;list-style:none;display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:28px}
+details.card>summary::-webkit-details-marker{display:none}
+details.card>summary::after{content:"";width:8px;height:8px;border-right:2px solid var(--mut);border-bottom:2px solid var(--mut);transform:rotate(45deg);transition:transform .2s;flex:none;margin-right:4px}
+details.card[open]>summary::after{transform:rotate(-135deg)}
+details.card[open]>summary{margin-bottom:8px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
-.tile{background:var(--p1);border:1px solid var(--line);border-radius:12px;padding:12px;text-decoration:none;color:var(--ink);min-height:64px;display:flex;flex-direction:column;justify-content:center}
-.tile small{color:var(--mut);font-size:12px}
+.tile{background:var(--s1);border:1px solid var(--line);border-radius:14px;padding:12px;color:var(--ink);min-height:64px;display:flex;flex-direction:column;justify-content:center}
+.tile b{font-size:14.5px}.tile small{color:var(--mut);font-size:12px}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .mut{color:var(--mut)}.good{color:var(--good)}.bad{color:var(--bad)}.warn{color:var(--warn)}
 .big{font-size:34px;font-weight:800;line-height:1.05}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
-.kpi{background:var(--p2);border-radius:10px;padding:10px}.kpi b{display:block;font-size:19px;line-height:1.25}.kpi span{font-size:12px;color:var(--mut)}
-.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
-table{border-collapse:collapse;width:100%;font-size:13.5px}th,td{padding:7px 5px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}th:first-child,td:first-child{text-align:left}th{color:var(--mut);font-weight:600;font-size:12px}
-.tag{display:inline-block;font-size:10.5px;font-weight:700;padding:1px 6px;border-radius:6px;vertical-align:middle;margin-left:4px;letter-spacing:.02em}
+.kpi{background:var(--s2);border-radius:12px;padding:10px 12px}.kpi b{display:block;font-size:19px;line-height:1.25;font-weight:700}.kpi span{font-size:12px;color:var(--mut)}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}.scroll::-webkit-scrollbar{display:none}
+table{border-collapse:collapse;width:100%;font-size:13.5px}th,td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}th:first-child,td:first-child{text-align:left}th{color:var(--dim);font-weight:650;font-size:11.5px}tbody tr:last-child td{border-bottom:0}
+.tag{display:inline-block;font-size:10px;font-weight:750;padding:1px 6px;border-radius:6px;vertical-align:middle;margin-left:4px;letter-spacing:.02em}
 .t-live{background:#123a28;color:#5ff0a8}.t-hist{background:#13304d;color:#8cc4ff}.t-est{background:#33204a;color:#d7b4ff}.t-model{background:#3a2c10;color:#ffcf7a}.t-user{background:#2b2f34;color:#dfe6ea}.t-na{background:#3a1715;color:#ff9a92}.t-stale{background:#3a3210;color:#ffe07a}
-.bar{height:8px;background:var(--p2);border-radius:5px;overflow:hidden}.bar i{display:block;height:100%;background:var(--acc)}
-.split{display:flex;height:30px;border-radius:9px;overflow:hidden;font-weight:800;font-size:13px}.split div{display:flex;align-items:center;padding:0 8px;white-space:nowrap}
-.game{display:grid;grid-template-columns:1fr auto;align-items:center;gap:6px;padding:10px 0;border-bottom:1px solid var(--line)}
+.bar{height:8px;background:var(--s3);border-radius:5px;overflow:hidden}.bar i{display:block;height:100%;background:var(--acc);border-radius:5px}
+.split{display:flex;height:32px;border-radius:10px;overflow:hidden;font-weight:800;font-size:13px}.split div{display:flex;align-items:center;padding:0 10px;white-space:nowrap}
+.game{display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--line)}.game:last-child{border-bottom:0}
 .logo{width:22px;height:22px;object-fit:contain;vertical-align:middle;margin-right:6px}
-.na{border:1px dashed #5a2a26;background:#1d1213;border-radius:12px;padding:10px;color:#f2c3bf;font-size:14px;margin:8px 0}
+.na{border:1px solid #ff5c5c33;background:#ff5c5c0d;border-radius:12px;padding:10px 12px;color:#f3c4c0;font-size:13.5px;margin:8px 0}
 .note{font-size:12.5px;color:var(--mut)}
-.chip{display:inline-flex;align-items:center;gap:4px;background:var(--p2);border:1px solid var(--line);border-radius:20px;padding:4px 10px;font-size:13px;margin:2px;color:var(--ink);text-decoration:none;min-height:32px}
-.chip.on{border-color:var(--acc);color:var(--acc)}
-#sheet{position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.6);display:none}#sheet.on{display:block}
-#sheetBox{position:absolute;left:0;right:0;bottom:0;top:calc(env(safe-area-inset-top) + 18px);background:var(--p1);border-radius:18px 18px 0 0;display:flex;flex-direction:column;box-shadow:0 -6px 30px #000a}
+.chip{display:inline-flex;align-items:center;gap:4px;background:var(--s2);border:1px solid var(--line2);border-radius:20px;padding:4px 12px;font-size:13px;margin:2px;color:var(--ink);min-height:34px;font-weight:600}
+.chip.on{border-color:var(--acc);color:var(--acc);background:var(--acc2)}
+.seg{display:flex;background:var(--s2);border-radius:12px;padding:3px;gap:3px;margin:4px 0 10px}.seg button{flex:1;min-height:36px;border:0;background:transparent;color:var(--mut);font-size:14px;border-radius:9px}.seg button.on{background:var(--s3);color:var(--ink);box-shadow:0 1px 3px #0006}
+.badge{flex:none;display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 5px;border-radius:6px;font-size:11px;font-weight:800;background:var(--s3);color:var(--ink)}
+.cmp{display:grid;grid-template-columns:52px 1fr 52px;align-items:center;gap:8px;margin:7px 0;font-size:13px}.cmp .l{text-align:right;font-weight:700}.cmp .r{font-weight:700}.cmp .mid{position:relative}.cmp .lab{text-align:center;font-size:11.5px;color:var(--mut);margin-bottom:3px}.cmp .bars{display:grid;grid-template-columns:1fr 1fr;gap:3px;height:7px}.cmp .bars i{display:block;height:100%;border-radius:4px;background:var(--s3)}.cmp .bars .a{justify-self:end}
+#sheet{position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.55);display:none}#sheet.on{display:block;animation:fade .15s}
+#sheetBox{position:absolute;left:0;right:0;bottom:0;top:calc(env(safe-area-inset-top) + 18px);background:var(--s1);border-radius:20px 20px 0 0;display:flex;flex-direction:column;box-shadow:0 -6px 30px #000a}
 #sheetBar{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line);flex:none}
-#sheetBar b{font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#sheetBar b{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #sheetIn{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:12px 14px calc(28px + env(safe-area-inset-bottom))}
 body.lock{overflow:hidden}
-#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(80px + env(safe-area-inset-bottom));background:#000;border:1px solid var(--line);border-radius:12px;padding:10px 14px;z-index:50;display:none;max-width:90vw;font-size:14px}
-.prog{height:6px;background:var(--p2);border-radius:4px;overflow:hidden;margin:8px 0}.prog i{display:block;height:100%;width:0;background:var(--acc);transition:width .15s}
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom));background:#000;border:1px solid var(--line2);border-radius:12px;padding:10px 14px;z-index:50;display:none;max-width:90vw;font-size:14px}
+.prog{height:5px;background:var(--s3);border-radius:4px;overflow:hidden;margin:8px 0}.prog i{display:block;height:100%;width:0;background:var(--acc);transition:width .15s}
 svg text{fill:var(--mut);font-size:10px}
-.dot{width:9px;height:9px;border-radius:50%;display:inline-block;background:var(--mut)}
-@media(max-width:600px){table{font-size:12.5px}.stack thead{display:none}.stack tr{display:grid;padding-block:8px}.stack td{display:flow-root;border:0;padding:2px 0;padding-inline-start:8.5em;text-align:start;white-space:normal}.stack td::before{content:attr(data-l);float:inline-start;width:8em;margin-inline-start:-8.5em;color:var(--mut)}.stack td:empty{display:none}}
+.dot{width:9px;height:9px;border-radius:50%;display:inline-block;background:var(--dim);flex:none}
+.sk{background:linear-gradient(90deg,var(--s2),var(--s3),var(--s2));background-size:200% 100%;animation:sh 1.2s infinite;border-radius:8px;height:14px;margin:8px 0}@keyframes sh{to{background-position:-200% 0}}
+@media(max-width:360px){.logo{width:18px;height:18px;margin-right:3px}.strow{grid-template-columns:3px 1fr 52px 40px 46px!important;gap:6px!important}}
+@media(max-width:600px){table{font-size:12.5px}.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:2px 0;padding-inline-start:8.5em;text-align:start;white-space:normal}.stack td::before{content:attr(data-l);float:inline-start;width:8em;margin-inline-start:-8.5em;color:var(--mut)}.stack td:empty{display:none}.wide{display:none}}
 </style>
 </head>
 <body>
-<header><button class="sm" id="menuBtn" aria-label="All sections">☰</button><b id="ttl">Gridiron Lab</b><button class="sm" id="refBtn" aria-label="Refresh live data">↻</button><span id="net" class="dot" title="Data connection"></span></header>
+<header><button class="ib" id="backBtn" aria-label="Back" style="display:none">‹</button><button class="ib" id="menuBtn" aria-label="All sections">☰</button><b id="ttl">Gridiron Lab</b><button class="ib" id="refBtn" aria-label="Refresh live data">↻</button><span id="net" class="dot" title="Data connection"></span></header>
 <main id="main"><p class="mut">Loading…</p></main>
 <nav class="tab" id="tabs"></nav>
 <div id="sheet"><div id="sheetBox"><div id="sheetBar"><b id="sheetT"></b><button class="sm" onclick="closeSheet()">✕ Close</button></div><div id="sheetIn"></div></div></div>
@@ -246,7 +258,7 @@ function GLsimulate(cfg, n, seed, progress) {
 <script>
 // ================= GRIDIRON LAB — CORE (data, models) =================
 'use strict';
-const VERSION = "1.4.0 (2026-12-19)";
+const VERSION = "2.0.0 (2026-12-19)";
 const SITE = 'https://site.api.espn.com/apis/site/v2/sports/football/nfl';
 const STAND = 'https://site.api.espn.com/apis/v2/sports/football/nfl/standings';
 const WEB = 'https://site.web.api.espn.com/apis/common/v3/sports/football/nfl';
@@ -900,6 +912,7 @@ function showSheet(t) { $('sheetT').textContent = t || ''; $('sheet').classList.
 function closeSheet() { $('sheet').classList.remove('on'); document.body.classList.remove('lock'); }
 async function route() {
   const r = (location.hash.slice(1) || 'home').split('-')[0]; const R = ROUTES.find(x => x[0] === r) || ROUTES[0]; $('ttl').textContent = R[1]; nav(); window.scrollTo(0, 0);
+  const top = ['home', 'scores', 'sim', 'standings'].includes(R[0]); $('backBtn').style.display = top ? 'none' : 'grid'; $('menuBtn').style.display = top ? 'grid' : 'none';
   const m = $('main'); m.innerHTML = '<p class="mut">Loading…</p>';
   try { await loadTeams(); } catch (e) { m.innerHTML = errBox(e, 'team list') + (r === 'data' ? '' : '<p><a href="#data">Open Data Sources</a></p>'); if (r !== 'data') return; }
   try { await (VIEWS[R[0]] || VIEWS.home)(m); } catch (e) { console.error(e); m.insertAdjacentHTML('beforeend', errBox(e, 'this section')); }
@@ -914,6 +927,7 @@ VIEWS.home = async m => {
   const saved = LS.get('reports', []);
   m.innerHTML = `<div class="row" style="justify-content:space-between"><div><h1>${esc(cur.year)} ${cur.type == 3 ? 'Postseason' : 'Regular season'} · Week ${esc(cur.week ?? '—')}</h1><div class="note">Scoreboard ${metaTag('sb:now')}</div></div></div>
   ${favs ? `<div class="row">${favs}</div>` : ''}
+  ${cur.events.some(g => g.state === 'in') ? `<h2>Live now</h2><div id="homeLive">${cur.events.filter(g => g.state === 'in').map(scoreCard).join('')}</div><p class="note"><a href="#scores">All scores →</a></p>` : ''}
   <div class="scroll" style="display:flex;gap:6px;margin-top:8px;padding-bottom:4px">${ROUTES.slice(1).map(([k, t]) => `<a class="chip" style="flex:none" href="#${k}">${esc(t)}</a>`).join('')}</div>
   <h2>This week</h2><div class="card" id="wk">${cur.events.map(g => gameRow(g)).join('') || '<p class="mut">No games listed this week.</p>'}<p class="note">Market line: sportsbook via ESPN. Model line: ridge-SRS from this season’s scores ${tag('model')} (loads below).</p></div>
   <h2>Games worth investigating ${tag('model')}</h2><div class="card" id="worth"><div class="note">Loading season results…</div><div class="prog"><i id="pg"></i></div></div>
@@ -924,6 +938,7 @@ VIEWS.home = async m => {
   <h2>League trends</h2><div class="card" id="trends"><p class="note">Ranks every team on efficiency stats (32 requests, cached 6 h).</p><button class="sm" id="trBtn">Load league stats</button></div>
   <h2>Saved reports</h2><div class="card">${saved.length ? saved.slice(0, 8).map(s => `<div class="game"><a href="#data-r${esc(s.id)}" onclick="openReport('${esc(s.id)}');return false">${esc(s.title)}</a><span class="note">${fmtTime(s.t)}</span></div>`).join('') : '<p class="mut">Run a matchup and tap “Save report”. Saved reports open offline.</p>'}</div>`;
   $('injBtn').onclick = () => injuryWatch(cur.events);
+  $('homeLive')?.querySelectorAll('[data-g]').forEach(a => a.onclick = () => gameSheet(cur.events.find(g => g.id === a.dataset.g)));
   $('nvBtn').onclick = async () => { const el = $('nvtr'); busy(el, 'Loading weekly logs…'); await nvLoad(['meta']); if (!NV.meta) { el.innerHTML = nvMissing('Streaks & workloads'); return; } const all = await nvLeaguePlayers(p => prog(p)); el.innerHTML = nvTrends(all); };
   $('trBtn').onclick = async () => { const el = $('trends'); busy(el, 'Loading 32 team stat profiles…'); await loadLeague(p => prog(p)); computeLeague(); el.innerHTML = trends(); };
   if (TEAMS.every(t => MEM['ts:' + t.id] || LS.get('c:ts:' + t.id, null))) { await loadLeague(); computeLeague(); $('trends').innerHTML = trends(); }
@@ -975,7 +990,7 @@ function trends() {
 // ---------- MATCHUP SIMULATOR ----------
 VIEWS.sim = async m => {
   const cur = await loadCurrent().catch(() => NOW); const sel = LS.get('simsel', {});
-  m.innerHTML = `<div class="card"><h3 style="margin-top:0">Pick a game</h3><div class="row">${cur.events.map(g => `<button class="chip ${sel.ev === g.id ? 'on' : ''}" data-ev="${esc(g.id)}">${esc(g.away)} @ ${esc(g.home)}</button>`).join('')}</div>
+  m.innerHTML = `<div class="card"><h3 style="margin-top:0">Pick a game</h3><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px">${cur.events.map(g => `<button class="chip ${sel.ev === g.id ? 'on' : ''}" data-ev="${esc(g.id)}" style="display:flex;flex-direction:column;align-items:flex-start;text-align:left;border-radius:12px;padding:8px 10px;margin:0;min-height:54px"><span>${logo(g.away)}${esc(g.away)} <span class="note">@</span> ${logo(g.home)}${esc(g.home)}</span><span class="note" style="font-weight:500">${g.state === 'in' ? '<b class="bad">LIVE</b> ' + esc(g.detail) : g.done ? 'Final ' + (g.as ?? '') + '–' + (g.hs ?? '') : new Date(g.date).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}${g.line != null ? ' · ' + esc(g.home) + ' ' + sgn(g.line) : ''}</span></button>`).join('')}</div>
   <h3>…or any two teams</h3><div class="row">${teamSel('sa', sel.away, 'Away')}<span>@</span>${teamSel('sh', sel.home, 'Home')}<label class="row"><input type="checkbox" id="sn" style="min-height:auto;width:22px;height:22px" ${sel.neutral ? 'checked' : ''}> Neutral</label></div>
   <h3>Simulations</h3><div class="row"><select id="sN">${[1000, 5000, 10000, 25000, 50000, 100000].map(v => `<option ${v == CFG.sims ? 'selected' : ''} value="${v}">${v.toLocaleString()}</option>`).join('')}</select><label class="row"><input type="checkbox" id="sSeed" style="min-height:auto;width:22px;height:22px" checked> Fixed seed (repeatable)</label></div>
   <button class="pri" id="sGo" style="width:100%;margin-top:10px">Run simulation</button></div><div id="simOut"></div>`;
@@ -1043,21 +1058,30 @@ function renderSim() {
   const L = n => (n > 0 ? M.home : M.away) + ' ' + sgn(-Math.abs(n));
   const mkt = M.line != null ? -M.line : null;
   const edges = edgeTable(M);
+  const cA = hex(tA?.color), cH = hex(tH?.color);
   const html = `
-  <div class="card"><div class="note">${esc(new Date(M.date).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))} · ${esc(M.venue || '')}${M.neutral ? ' (neutral)' : ''}</div>
-   <h2 style="margin:6px 0">${logo(M.away)}${esc(tA?.name || M.away)} @ ${logo(M.home)}${esc(tH?.name || M.home)}</h2>
-   <div class="split"><div style="width:${(1 - ph) * 100}%;background:#${esc(tA?.color || '555')};color:#fff">${esc(M.away)} ${pc(1 - ph, 0)}</div><div style="flex:1;justify-content:flex-end;background:#${esc(tH?.color || '888')};color:#fff">${esc(M.home)} ${pc(ph, 0)}</div></div>
-   <div class="kpis" style="margin-top:10px"><div class="kpi"><span>Projected score (mean)</span><b>${esc(M.away)} ${f1(B.a.pts)} – ${esc(M.home)} ${f1(B.h.pts)}</b></div><div class="kpi"><span>Median score</span><b>${f1(B.a.med, 0)} – ${f1(B.h.med, 0)}</b></div>
-   <div class="kpi"><span>Model spread</span><b>${L(B.marMean)}</b></div><div class="kpi"><span>Model total</span><b>${f1(B.totMean)}</b></div></div>
-   <div class="scroll" style="margin-top:8px"><table><thead><tr><th>Source</th><th>${esc(M.home)} win</th><th>Spread</th><th>Total</th></tr></thead><tbody>
-    <tr><td>Simulator</td><td>${pc(ph)}</td><td>${L(B.marMean)}</td><td>${f1(B.totMean)}</td></tr>
-    <tr><td>SRS (scores)</td><td>${pc(M.srs.p)}</td><td>${L(M.srs.spread)}</td><td>${f1(M.srs.hp + M.srs.ap)}</td></tr>
+  <div class="card" style="padding:0;overflow:hidden">
+   <div style="background:linear-gradient(100deg, ${cA}55, transparent 45%, transparent 55%, ${cH}55);padding:14px 14px 10px">
+    <div class="note" style="text-align:center">${esc(new Date(M.date).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))} · ${esc(M.venue || '')}${M.neutral ? ' (neutral)' : ''}</div>
+    <div style="display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:6px;margin-top:8px">
+     <div style="text-align:center">${TM[M.away]?.logo ? `<img src="${esc(TM[M.away].logo)}" alt="" style="width:46px;height:46px;object-fit:contain" onerror="this.remove()">` : ''}<div style="font-weight:800">${esc(M.away)}</div><div style="font-size:34px;font-weight:800;line-height:1.1">${f1(B.a.pts, 0)}</div><div class="note">${pc(1 - ph, 0)} win</div></div>
+     <div>${donut(ph, cA, cH)}</div>
+     <div style="text-align:center">${TM[M.home]?.logo ? `<img src="${esc(TM[M.home].logo)}" alt="" style="width:46px;height:46px;object-fit:contain" onerror="this.remove()">` : ''}<div style="font-weight:800">${esc(M.home)}</div><div style="font-size:34px;font-weight:800;line-height:1.1">${f1(B.h.pts, 0)}</div><div class="note">${pc(ph, 0)} win</div></div></div>
+    <p class="note" style="text-align:center;margin:8px 0 0">Projected score (average of ${B.n.toLocaleString()} simulated games) ${tag('model')}</p></div>
+   <div style="padding:12px 14px">
+    <div class="kpis"><div class="kpi"><span>Spread</span><b>${L(B.marMean)}</b></div><div class="kpi"><span>Total</span><b>${f1(B.totMean)}</b></div><div class="kpi"><span>One-score game</span><b>${pc(B.close, 0)}</b></div><div class="kpi"><span>Overtime</span><b>${pc(B.ot)}</b></div></div>
+    <div class="scroll" style="margin-top:10px"><table><thead><tr><th>Source</th><th>${esc(M.home)} win</th><th>Spread</th><th>Total</th></tr></thead><tbody>
+    <tr><td>This simulator</td><td>${pc(ph)}</td><td>${L(B.marMean)}</td><td>${f1(B.totMean)}</td></tr>
+    <tr><td>Score-based rating</td><td>${pc(M.srs.p)}</td><td>${L(M.srs.spread)}</td><td>${f1(M.srs.hp + M.srs.ap)}</td></tr>
     ${M.line != null ? `<tr><td>Market</td><td>${pc(Phi(mkt / MSD))}<span class="note">*</span></td><td>${L(mkt)}</td><td>${f1(M.total)}</td></tr>` : ''}
     ${S.M.sum?.pred?.h != null ? `<tr><td>ESPN FPI</td><td>${f1(S.M.sum.pred.h)}%</td><td>—</td><td>—</td></tr>` : ''}</tbody></table></div>
-   ${M.line != null ? `<p class="note">Simulator and SRS are this app’s models ${tag('model')}; market (${esc(M.prov || 'sportsbook via ESPN')}) and ESPN FPI are live third-party numbers ${tag('live')}. *Market win probability converted from the spread with a normal margin model (SD 13.3); not the moneyline.</p>` : ''}
-   <p class="note">${B.n.toLocaleString()} simulations in ${(S.ms / 1000).toFixed(1)} s · seed ${S.seed} · Monte Carlo error ±${pc(1.96 * B.se)} (95%). Real uncertainty is larger: team-strength uncertainty is sampled inside each simulated game, but the model itself is unvalidated for this exact output — see Model Performance.</p>
-   ${S.warn.length ? `<div class="na"><b>Data gaps for this run</b><br>${S.warn.map(esc).join('<br>')}</div>` : ''}</div>
-  <div class="kpis"><div class="kpi"><span>Overtime</span><b>${pc(B.ot)}</b></div><div class="kpi"><span>Blowout (17+)</span><b>${pc(B.blow)}</b></div><div class="kpi"><span>One-score (≤7)</span><b>${pc(B.close)}</b></div><div class="kpi"><span>Tie</span><b>${pc(B.pt, 2)}</b></div></div>
+    <p class="note">The simulator and score-based rating are this app’s models ${tag('model')}. ${M.line != null ? `Market (${esc(M.prov || 'sportsbook via ESPN')}) and ESPN FPI are live third-party numbers ${tag('live')}; *market win % is converted from the spread, not the moneyline. ` : ''}${B.n.toLocaleString()} sims in ${(S.ms / 1000).toFixed(1)} s · seed ${S.seed} · simulation error ±${pc(1.96 * B.se)}. Blowout (17+): ${pc(B.blow)} · tie ${pc(B.pt, 2)}.</p>
+    ${S.warn.length ? `<div class="na"><b>Data gaps for this run</b><br>${S.warn.map(esc).join('<br>')}</div>` : ''}</div></div>
+  <div class="card"><b>Why this result</b> ${tag('model')}<p class="note" style="margin:4px 0 8px">How many points each matchup moves the projected margin, measured by re-running the simulation with that one factor set to league average.</p><div id="drivers"><div class="sk"></div><div class="sk" style="width:80%"></div><div class="sk" style="width:60%"></div></div></div>
+  <div class="card"><b>Team comparison</b>${teamCompare(M)}</div>
+  <div class="card"><b>Projected stat lines</b> ${tag('model')}${statLines(S, M)}</div>
+  <div class="card"><b>Biggest mismatches</b>${mismatches(M)}</div>
+  <div class="card"><b>Situational factors</b>${situational(M)}</div>
   <details class="card" open><summary>Score distributions ${tag('model')}</summary>
    <h3>Margin (${esc(M.home)} minus ${esc(M.away)})</h3>${hist(B.mar, { lo: -35, hi: 35, colorFn: v => v > 0 ? '#' + (tH?.color || '4da3ff') : v < 0 ? '#' + (tA?.color || 'ff5d52') : '#888', mark: mkt, label: 'margin distribution' })}
    <p class="note">10th–90th percentile margin: ${sgn(B.marQ[0], 0)} to ${sgn(B.marQ[3], 0)}.${mkt != null ? ` Dashed line = market spread. ${esc(M.home)} covers ${pc(probAtLeast(B.mar, mkt + .01))}.` : ''}</p>
@@ -1083,7 +1107,61 @@ function renderSim() {
   <details class="card"><summary>Playoff implications ${tag('model')}</summary><div id="poImp"><button class="sm" onclick="poImpact()">Simulate rest of season both ways</button></div></details>
   <details class="card"><summary>Model inputs (transparency)</summary>${inputsTable(S.cfg, M)}</details>
   <div class="row" style="margin:10px 0"><button class="pri" onclick="location.hash='whatif'">What-If…</button><button onclick="saveReport()">Save report</button><button onclick="shareReport()">Share</button><button onclick="copyReport()">Copy</button><button onclick="downloadReport()">Download</button></div>`;
-  out.innerHTML = html; LS.set('lastsim', { t: S.t, html: reportHTML() });
+  out.innerHTML = html; LS.set('lastsim', { t: S.t, html: reportHTML() }); simDrivers();
+}
+function donut(p, cA, cH) { const r = 34, C = 2 * Math.PI * r; return `<svg viewBox="0 0 84 84" width="84" height="84" role="img" aria-label="Win probability"><circle cx="42" cy="42" r="${r}" fill="none" stroke="${cA}" stroke-width="9"/><circle cx="42" cy="42" r="${r}" fill="none" stroke="${cH}" stroke-width="9" stroke-dasharray="${(p * C).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 42 42)"/><text x="42" y="40" text-anchor="middle" style="fill:var(--ink);font-size:15px;font-weight:800">${Math.round(Math.max(p, 1 - p) * 100)}%</text><text x="42" y="54" text-anchor="middle" style="font-size:9px">${p >= .5 ? 'home' : 'away'}</text></svg>`; }
+function cmpRow(lab, a, b, f, hi, cA, cH) {
+  if (a == null || b == null) return ''; let x = a, y = b; const mn = Math.min(x, y); if (mn <= 0) { const o = Math.abs(mn) + Math.max(Math.abs(x), Math.abs(y)) * .6 + 1e-6; x += o; y += o; }
+  let wa = x / (x + y) * 100; if (hi === 0) wa = 100 - wa; const wb = 100 - wa; const aBetter = hi == null ? null : hi ? a > b : a < b;
+  return `<div class="cmp"><div class="l" style="color:${aBetter === true ? 'var(--ink)' : 'var(--mut)'}">${f(a)}</div><div class="mid"><div class="lab">${lab}</div><div class="bars"><i class="a" style="width:${wa}%;background:${aBetter === true ? cA : 'var(--s3)'}"></i><i style="width:${wb}%;background:${aBetter === false ? cH : 'var(--s3)'}"></i></div></div><div class="r" style="color:${aBetter === false ? 'var(--ink)' : 'var(--mut)'}">${f(b)}</div></div>`;
+}
+function teamCompare(M) {
+  const A = rates(TSTATS[M.aid].own), H = rates(TSTATS[M.hid].own), Ad = rates(TSTATS[M.aid].opp), Hd = rates(TSTATS[M.hid].opp); const cA = hex(TM[M.away]?.color), cH = hex(TM[M.home]?.color);
+  const na = NV.teams?.teams?.[M.away], nh = NV.teams?.teams?.[M.home];
+  return `<div class="cmp" style="margin-top:6px"><div class="l">${logo(M.away)}${esc(M.away)}</div><div></div><div class="r">${esc(M.home)}${logo(M.home)}</div></div>
+   <h3>Offense</h3>${cmpRow('Points per game', A.ppg, H.ppg, f1, 1, cA, cH)}${cmpRow('Yards per play', A.ypp, H.ypp, v => f1(v, 2), 1, cA, cH)}${na && nh ? cmpRow('EPA per play', na.off.epa, nh.off.epa, v => sg(v, 3), 1, cA, cH) + cmpRow('Success rate', na.off.sr, nh.off.sr, v => pc(v, 0), 1, cA, cH) + cmpRow('Explosive play rate', na.off.expl, nh.off.expl, v => pc(v, 1), 1, cA, cH) : ''}${cmpRow('3rd-down conversion', A.third, H.third, v => f1(v, 0) + '%', 1, cA, cH)}${cmpRow('Red-zone scoring', A.rz, H.rz, v => f1(v, 0) + '%', 1, cA, cH)}
+   <h3>Defense</h3>${cmpRow('Points allowed / game', Ad.ppg, Hd.ppg, f1, 0, cA, cH)}${cmpRow('Yards/play allowed', Ad.ypp, Hd.ypp, v => f1(v, 2), 0, cA, cH)}${na && nh ? cmpRow('EPA allowed / play', na.def.epa, nh.def.epa, v => sg(v, 3), 0, cA, cH) + cmpRow('Pressure rate', na.def.pressure, nh.def.pressure, v => pc(v, 0), 1, cA, cH) : cmpRow('Sack rate generated', Ad.sackR, Hd.sackR, v => pc(v, 1), 1, cA, cH)}
+   <h3>Ball security</h3>${cmpRow('Turnover margin', A.to, H.to, v => sgn(v, 0), 1, cA, cH)}${cmpRow('Penalty yards / game', A.penY / A.g, H.penY / H.g, v => f1(v, 0), 0, cA, cH)}
+   <p class="note">ESPN season stats ${tag('live')}${na ? ' · EPA/success/pressure from nflverse ' + tag('hist') : ''}. Highlighted side is better.</p>`;
+}
+function statLines(S, M) {
+  const B = S.base; const side = (k, P, team) => { const q = P?.qbLine; const ps = (P?.players || []).slice(); const rb = ps.filter(x => x.p.pos !== 'QB').sort((a, b) => b.ruy.mean - a.ruy.mean)[0], wr = ps.sort((a, b) => b.ry.mean - a.ry.mean)[0]; const opp = k === 'h' ? B.a : B.h;
+    return `<div><div style="font-weight:800;margin:6px 0">${logo(team)}${esc(team)}</div>${q ? `<div class="note">QB</div><div><b>${esc(P.qb.name)}</b><div class="note">${f1(q.cmp.mean, 0)}/${f1(q.att.mean, 0)}, ${f1(q.py.mean, 0)} yds, ${f1(q.ptd.mean, 1)} TD, ${f1(q.int.mean, 1)} INT</div></div>` : ''}
+    ${rb ? `<div class="note" style="margin-top:6px">Rushing</div><div><b>${esc(rb.p.name)}</b><div class="note">${f1(rb.ca.mean, 0)} car, ${f1(rb.ruy.mean, 0)} yds</div></div>` : ''}${wr ? `<div class="note" style="margin-top:6px">Receiving</div><div><b>${esc(wr.p.name)}</b><div class="note">${f1(wr.rec.mean, 1)} rec, ${f1(wr.ry.mean, 0)} yds</div></div>` : ''}
+    <div class="note" style="margin-top:6px">Defense</div><div class="note"><b style="color:var(--ink)">${f1(opp.sk, 1)}</b> sacks · <b style="color:var(--ink)">${f1(opp.int, 1)}</b> INT · <b style="color:var(--ink)">${f1(opp.fum, 1)}</b> fumbles recovered</div></div>`; };
+  return `<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:4px">${side('a', S.proj.a, M.away)}${side('h', S.proj.h, M.home)}</div><p class="note">Averages across simulations. Full ranges in Player Projections below.</p>`;
+}
+function mismatches(M) {
+  const list = []; const add = (oid, did, oa, da) => { const O = rates(TSTATS[oid].own), D = rates(TSTATS[did].opp);
+    [['passing efficiency (yds/completion)', 'ypComp', 1], ['completion rate', 'cmpP', 1], ['pass protection (sack rate)', 'sackR', 0], ['interception rate', 'intR', 0], ['rushing (yds/carry)', 'ypc', 1], ['3rd-down conversion', 'third', 1], ['red-zone scoring', 'rz', 1]].forEach(([lab, k, hi]) => { const lg = LG[k]; if (O[k] == null || D[k] == null || !lg) return; const e = ((O[k] - lg) + (D[k] - lg)) / lg * (hi ? 1 : -1); list.push({ e, oa, da, lab, o: O[k], d: D[k], k }); }); };
+  add(M.aid, M.hid, M.away, M.home); add(M.hid, M.aid, M.home, M.away);
+  const fmt = (k, v) => ['cmpP', 'sackR', 'intR'].includes(k) ? pc(v) : ['third', 'rz'].includes(k) ? f1(v, 0) + '%' : f1(v, 2);
+  return list.sort((a, b) => Math.abs(b.e) - Math.abs(a.e)).slice(0, 4).map(x => `<div class="game" style="grid-template-columns:auto 1fr"><span class="badge" style="background:${x.e > 0 ? '#2fd27f22' : '#ff5c5c22'};color:${x.e > 0 ? 'var(--good)' : 'var(--bad)'}">${x.e > 0 ? 'O' : 'D'}</span><div><b>${esc(x.oa)} ${esc(x.lab)}</b> vs ${esc(x.da)} defense<div class="note">${esc(x.oa)} ${fmt(x.k, x.o)} · ${esc(x.da)} allows ${fmt(x.k, x.d)} · league ${fmt(x.k, LG[x.k])} → edge to the ${x.e > 0 ? 'offense' : 'defense'} (${f1(Math.abs(x.e) * 100, 0)}% vs normal)</div></div></div>`).join('') + `<p class="note">Offense rate + defense allowed rate, compared with league average ${tag('live')}.</p>`;
+}
+function situational(M) {
+  const it = []; it.push(['Venue', M.neutral ? 'Neutral site' : `${esc(M.home)} home field (≈1.6 pts in the model)`]);
+  if (M.wx && !M.indoor) it.push(['Weather', `${f1(M.wx.temp, 0)}°F, wind ${f1(M.wx.wind, 0)} mph${M.wx.precip > .02 ? ', precipitation' : ''}`]); else it.push(['Weather', M.indoor ? 'Indoors' : 'No forecast yet']);
+  if (M.rest?.h != null && M.rest?.a != null) it.push(['Rest', `${esc(M.away)} ${M.rest.a} days · ${esc(M.home)} ${M.rest.h} days`]);
+  if (M.travel) it.push(['Travel', `${esc(M.away)} ≈${M.travel.toLocaleString()} miles`]);
+  it.push(['Starters out', `${esc(M.away)} ${M.miss.a.length} · ${esc(M.home)} ${M.miss.h.length}`]);
+  const ref = (M.sum?.offs || []).find(o => /referee/i.test(o.pos)); if (ref) it.push(['Referee', esc(ref.name)]);
+  if (M.newQB?.h || M.newQB?.a) it.push(['QB change', [M.newQB?.a && `${esc(M.away)}: ${esc(M.newQB.a.name)}`, M.newQB?.h && `${esc(M.home)}: ${esc(M.newQB.h.name)}`].filter(Boolean).join(' · ')]);
+  return `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;margin-top:6px">${it.map(([l, v]) => `<div class="kpi" style="padding:8px"><span>${l}</span><b style="font-size:14px;font-weight:650">${v}</b></div>`).join('')}</div>`;
+}
+async function simDrivers() {
+  const el = $('drivers'); if (!el) return; const S = SIMST, M = S.M; const n = 4000, seed = S.seed; const cfg0 = S.cfg;
+  const clone = c => JSON.parse(JSON.stringify(c)); const marg = r => { let s = 0; for (let i = 0; i < r.n; i++) s += r.home.pts[i] - r.away.pts[i]; return s / r.n; };
+  try { const base = marg(await runSim(cfg0, n, seed)); const out = [];
+    const tests = [['h', 'passing offense', { cmp: LG.cmpP, ypComp: LG.ypComp, sack: LG.sackR }], ['h', 'running game', { ypc: LG.ypc, big: LG.bigRun }], ['h', 'turnover tendencies', { intr: LG.intR, fumRun: LG.flR * 1.1, fumRec: LG.flR * 1.1 }], ['a', 'passing offense', { cmp: LG.cmpP, ypComp: LG.ypComp, sack: LG.sackR }], ['a', 'running game', { ypc: LG.ypc, big: LG.bigRun }], ['a', 'turnover tendencies', { intr: LG.intR, fumRun: LG.flR * 1.1, fumRec: LG.flR * 1.1 }]];
+    for (const [sd, lab, set] of tests) { const c = clone(cfg0); Object.assign(sd === 'h' ? c.home : c.away, set); const d = base - marg(await runSim(c, n, seed)); out.push({ team: sd === 'h' ? M.home : M.away, lab: `${sd === 'h' ? M.home : M.away} ${lab} vs ${sd === 'h' ? M.away : M.home} defense`, home: d }); if ($('drivers')) $('drivers').innerHTML = `<div class="note">Measuring… ${out.length}/9</div>`; }
+    { const c = clone(cfg0); [c.home, c.away].forEach(p => Object.assign(p, { fgA: 8.6, punt: LG.netP, ret: 30, xp: LG.xpP })); out.push({ lab: 'Kicking, punting & returns (both teams)', home: base - marg(await runSim(c, n, seed)) }); }
+    if (!M.neutral) { const c2 = buildConfig(Object.assign({}, M, { neutral: true })); out.push({ lab: `${M.home} home field`, home: base - marg(await runSim(c2, n, seed)) }); }
+    out.push({ lab: 'Injuries (vs full strength)', home: S.base.marMean - S.full.marMean });
+    if (M.wx && !M.indoor) { const c3 = buildConfig(Object.assign({}, M, { wx: null })); out.push({ lab: 'Weather', home: base - marg(await runSim(c3, n, seed)) }); }
+    const mx = Math.max(...out.map(o => Math.abs(o.home)), .5); const cA = hex(TM[M.away]?.color), cH = hex(TM[M.home]?.color);
+    if (!$('drivers')) return; $('drivers').innerHTML = out.sort((a, b) => Math.abs(b.home) - Math.abs(a.home)).map(o => { const fav = o.home >= 0 ? M.home : M.away; const w = Math.abs(o.home) / mx * 50;
+      return `<div style="margin:9px 0"><div style="display:flex;justify-content:space-between;gap:8px;font-size:13px"><span>${esc(o.lab)}</span><b style="white-space:nowrap">${Math.abs(o.home) < .15 ? '≈0' : '+' + f1(Math.abs(o.home)) + ' ' + esc(fav)}</b></div><div style="position:relative;height:8px;background:var(--s3);border-radius:4px;margin-top:4px"><i style="position:absolute;top:0;bottom:0;left:50%;width:1px;background:var(--line2)"></i><i style="position:absolute;top:0;bottom:0;border-radius:4px;${o.home >= 0 ? `left:50%;width:${w}%;background:${cH}` : `right:50%;width:${w}%;background:${cA}`}"></i></div></div>`; }).join('') + `<p class="note">Bars pointing right help ${esc(M.home)}, left help ${esc(M.away)}. Each row re-runs ${n.toLocaleString()} games with the same random seed, so differences reflect the factor, not luck. Factors overlap slightly, so rows don’t add up exactly to the spread.</p>`;
+  } catch (e) { if ($('drivers')) $('drivers').innerHTML = `<p class="note">Couldn’t compute drivers: ${esc(e.message)}</p>`; }
 }
 function edgeTable(M) {
   const rows = []; const side = (o, d) => { const O = rates(TSTATS[o].own), D = rates(TSTATS[d].opp); return { O, D }; };
@@ -1356,19 +1434,87 @@ function seasonSummary(y, gs) {
 }
 
 // ---------- STANDINGS & PLAYOFFS ----------
+// ESPN clinch markers (official): z division, y wild card, x playoff berth, * #1 seed, e eliminated
+const CLINCH = { '*': ['#1 seed', 'var(--good)'], z: ['Division', 'var(--good)'], y: ['Wild card', 'var(--acc)'], x: ['Playoffs', 'var(--acc)'], e: ['Eliminated', 'var(--bad)'] };
+const STC = { view: LS.get('stview', 'div'), po: null, R: null, games: null, extra: null };
+function standingsExtra(st, games) { // SOS, SOV, remaining SOS, form, next game, GB — all from real results
+  const fin = games.filter(g => g.done && g.stype !== 3), rem = games.filter(g => !g.done && g.stype !== 3).sort((x, y) => new Date(x.date) - new Date(y.date));
+  const pct = a => { const s = st[a]; if (!s) return .5; const n = s.w + s.l + s.t; return n ? (s.w + .5 * s.t) / n : .5; };
+  const X = {}; Object.keys(DIV_OF).forEach(a => { const mine = fin.filter(g => g.home === a || g.away === a).sort((x, y) => new Date(x.date) - new Date(y.date));
+    const opp = mine.map(g => g.home === a ? g.away : g.home), won = mine.filter(g => (g.home === a ? g.hs - g.as : g.as - g.hs) > 0).map(g => g.home === a ? g.away : g.home);
+    const r = rem.filter(g => g.home === a || g.away === a); const form = mine.slice(-5).map(g => { const m = g.home === a ? g.hs - g.as : g.as - g.hs; return m > 0 ? 'W' : m < 0 ? 'L' : 'T'; });
+    X[a] = { sos: opp.length ? mean(opp.map(pct)) : null, sov: won.length ? mean(won.map(pct)) : null, remN: r.length, remSos: r.length ? mean(r.map(g => pct(g.home === a ? g.away : g.home))) : null, next: r[0] || null, form }; });
+  Object.values(DIVS).forEach(ts => { const lead = ts.map(a => st[a]).filter(Boolean).sort((p, q) => (q.w - q.l) - (p.w - p.l))[0]; ts.forEach(a => { const s = st[a]; if (s && lead && X[a]) X[a].gb = ((lead.w - s.w) + (s.l - lead.l)) / 2; }); });
+  return X;
+}
+const pctOf = s => { const n = s.w + s.l + s.t; return n ? (s.w + .5 * s.t) / n : 0; };
+const recOf = s => `${s.w}-${s.l}${s.t ? '-' + s.t : ''}`;
+function clinchBadge(c, elim) { const k = elim ? 'e' : (c || '').trim().toLowerCase(); const m = CLINCH[k] || CLINCH[(c || '').trim()]; return m ? `<span class="badge" style="background:${m[1]}22;color:${m[1]}" title="${esc(m[0])} (ESPN)">${esc(k === 'e' ? 'E' : (c || '').trim().toUpperCase())}</span>` : ''; }
+function stRow(a, s, rank) {
+  const po = STC.po?.[a], X = STC.extra?.[a] || {}; const seed = s.seed && s.seed <= 7 ? s.seed : null; const diff = (s.pf ?? 0) - (s.pa ?? 0);
+  const stripe = s.elim ? 'transparent' : seed && seed <= 4 ? 'var(--acc)' : seed ? '#3d9bff77' : 'transparent';
+  return `<div class="strow" data-t="${esc(a)}" style="display:grid;grid-template-columns:3px 1fr 58px 46px 52px;align-items:center;gap:8px;padding:9px 0;border-bottom:1px solid var(--line);cursor:pointer;opacity:${s.elim ? .55 : 1}">
+   <i style="align-self:stretch;background:${stripe};border-radius:2px"></i>
+   <div style="display:flex;align-items:center;gap:5px;min-width:0;overflow:hidden">${logo(a)}<b style="font-size:15px;flex:none">${esc(a)}</b>${seed ? `<span class="badge" title="Current seed">${seed}</span>` : ''}${clinchBadge(s.clinch, s.elim)}<span class="note wide" style="margin-left:4px">${esc(TM[a]?.short || '')}</span></div>
+   <div style="text-align:right"><b>${recOf(s)}</b><div class="note" style="font-size:11px">${f1(pctOf(s), 3).replace(/^0/, '')}</div></div>
+   <div style="text-align:right;font-weight:650" class="${diff > 0 ? 'good' : diff < 0 ? 'bad' : ''}">${sgn(diff, 0)}</div>
+   <div style="text-align:right">${po ? `<b style="font-size:13px">${po.po > .995 ? '>99%' : po.po < .005 ? '<1%' : pc(po.po, 0)}</b><div class="bar" style="height:4px;margin-top:3px"><i style="width:${po.po * 100}%;background:${po.po > .5 ? 'var(--good)' : 'var(--acc)'}"></i></div>` : '<span class="note">…</span>'}</div></div>
+   <div class="stx" id="stx-${esc(a)}" style="display:none"></div>`;
+}
+function stDetail(a) {
+  const s = STANDINGS[a], X = STC.extra?.[a] || {}, po = STC.po?.[a]; const nx = X.next; const opp = nx ? (nx.home === a ? nx.away : nx.home) : null;
+  const cell = (l, v) => `<div class="kpi" style="padding:8px"><span>${l}</span><b style="font-size:15px">${v}</b></div>`;
+  return `<div style="padding:4px 0 12px 11px"><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(98px,1fr));gap:6px">
+   ${cell('Points for / against', `${s.pf ?? '—'} / ${s.pa ?? '—'}`)}${cell('Division', esc(s.rec.vsdiv || '—'))}${cell('Conference', esc(s.rec.vsconf || '—'))}${cell('Home / Road', `${esc(s.rec.home || '—')} · ${esc(s.rec.road || '—')}`)}${cell('Streak', esc(s.streak || '—'))}${cell('Games behind', X.gb ? f1(X.gb) : 'Leader')}
+   ${cell('Last 5', X.form?.length ? X.form.map(r => `<span class="${r === 'W' ? 'good' : r === 'L' ? 'bad' : ''}">${r}</span>`).join('') : '—')}${cell('Schedule played (opp. win%)', X.sos != null ? f1(X.sos, 3).replace(/^0/, '') : '—')}${cell('Strength of victory', X.sov != null ? f1(X.sov, 3).replace(/^0/, '') : '—')}${cell(`Remaining (${X.remN ?? 0}) opp. win%`, X.remSos != null ? f1(X.remSos, 3).replace(/^0/, '') : '—')}
+   ${po ? cell('Division title (model)', pc(po.div, 0)) + cell('#1 seed (model)', pc(po.one, 0)) : ''}</div>
+   ${opp ? `<div class="card" style="margin:8px 0 0;padding:10px"><div class="note">Next: ${nx.home === a ? 'vs' : '@'} ${logo(opp)}<b>${esc(opp)}</b> · ${new Date(nx.date).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}</div><div id="swing-${esc(a)}" class="note" style="margin-top:4px">Calculating what this game means…</div></div>` : ''}
+   <div class="row" style="margin-top:8px"><a class="chip" href="#teams-${esc(a)}">Team profile →</a>${nx ? `<button class="chip" onclick="LS.set('simsel',{ev:'${esc(nx.id)}'});location.hash='sim'">Simulate next game</button>` : ''}</div></div>`;
+}
+async function stSwing(a) {
+  const X = STC.extra?.[a]; const nx = X?.next; const el = $('swing-' + a); if (!nx || !el || !STC.R) return; await sleep(20);
+  const homeIsA = nx.home === a; const w = playoffSim(STC.games, STC.R, 2500, { id: nx.id, homeWin: homeIsA }), l = playoffSim(STC.games, STC.R, 2500, { id: nx.id, homeWin: !homeIsA });
+  const W = w[a], L = l[a]; el.innerHTML = `With a win: <b class="good">${pc(W.po, 0)}</b> playoff chance${W.div > .02 ? ` · ${pc(W.div, 0)} division` : ''}. With a loss: <b class="bad">${pc(L.po, 0)}</b>${L.div > .02 ? ` · ${pc(L.div, 0)} division` : ''}. ${tag('model')}`;
+}
+function playoffPicture(st) {
+  return ['AFC', 'NFC'].map(cf => {
+    const teams = Object.keys(st).filter(a => confOf(a) === cf); const seeded = teams.filter(a => st[a].seed && st[a].seed <= 7).sort((x, y) => st[x].seed - st[y].seed);
+    const S = n => seeded.find(a => st[a].seed === n); const team = (a, sub) => a ? `<div style="display:flex;align-items:center;gap:6px;padding:7px 8px;background:var(--s2);border-radius:10px;margin:4px 0"><span class="badge">${st[a].seed}</span>${logo(a)}<b>${esc(a)}</b><span class="note">${recOf(st[a])}</span><span style="margin-left:auto">${clinchBadge(st[a].clinch, st[a].elim)}</span>${sub ? `<span class="note">${sub}</span>` : ''}</div>` : '<div class="note">TBD</div>';
+    const hunt = teams.filter(a => !seeded.includes(a) && !st[a].elim).sort((x, y) => (STC.po?.[y]?.po ?? 0) - (STC.po?.[x]?.po ?? 0) || pctOf(st[y]) - pctOf(st[x]));
+    const out = teams.filter(a => st[a].elim);
+    return `<div class="card"><h2 style="margin:0 0 6px">${cf} playoff picture</h2><p class="note">Seeds are ESPN’s current official order (if the season ended today).</p>
+     <h3>First-round bye</h3>${team(S(1), 'Bye')}
+     <h3>Wild Card round</h3>${[[2, 7], [3, 6], [4, 5]].map(([h, aw]) => `<div style="display:grid;grid-template-columns:1fr auto 1fr;gap:6px;align-items:center">${team(S(aw))}<span class="note">@</span>${team(S(h))}</div>`).join('')}
+     <h3>Division leaders</h3><div class="note">${[1, 2, 3, 4].map(n => S(n)).filter(Boolean).map(a => `${esc(a)} (${esc(DIV_OF[a].slice(4))})`).join(' · ')}</div>
+     <h3>In the hunt</h3>${hunt.length ? hunt.map(a => `<div class="game" style="padding:6px 0"><div>${logo(a)}<b>${esc(a)}</b> <span class="note">${recOf(st[a])}${STC.extra?.[a]?.gb ? '' : ''}</span></div><span>${STC.po ? pc(STC.po[a]?.po, 0) : '…'} <span class="note">model</span></span></div>`).join('') : '<p class="mut">No other teams alive.</p>'}
+     ${out.length ? `<h3>Eliminated (ESPN)</h3><div class="note">${out.map(esc).join(' · ')}</div>` : ''}</div>`; }).join('') + `<div class="card"><h3 style="margin-top:0">Bracket path</h3><div class="note">Wild Card: 2 v 7, 3 v 6, 4 v 5 (higher seed hosts) · #1 seed has a bye · Divisional round: #1 hosts the lowest remaining seed · Conference championships · Super Bowl.</div></div>`;
+}
 VIEWS.standings = async m => {
   let st; try { st = await loadStandings(); } catch (e) { m.innerHTML = errBox(e, 'standings'); return; }
-  const div = d => `<h3>${esc(d)}</h3><div class="scroll"><table><thead><tr><th>Team</th><th>W-L-T</th><th>Pct</th><th>Div</th><th>PF–PA</th><th>Strk</th><th>Seed</th><th>PO% ${tag('model')}</th></tr></thead><tbody>${DIVS[d].map(a => ({ a, s: st[a] })).filter(x => x.s).sort((x, y) => (y.s.w + .5 * y.s.t) / Math.max(1, y.s.w + y.s.l + y.s.t) - (x.s.w + .5 * x.s.t) / Math.max(1, x.s.w + x.s.l + x.s.t)).map(({ a, s }) => `<tr><td>${logo(a)}<a href="#teams-${esc(a)}">${esc(a)}</a> ${s.clinch ? `<span class="note">${esc(s.clinch)}</span>` : ''}${s.elim ? ' <span class="bad note">elim.</span>' : ''}</td><td>${s.w}-${s.l}${s.t ? '-' + s.t : ''}</td><td>${f1((s.w + .5 * s.t) / Math.max(1, s.w + s.l + s.t), 3).replace(/^0/, '')}</td><td>${esc(s.rec.vsdiv || '—')}</td><td>${s.pf ?? '—'}–${s.pa ?? '—'}</td><td>${esc(s.streak)}</td><td>${s.seed && s.seed <= 7 ? s.seed : ''}</td><td data-po="${esc(a)}">…</td></tr>`).join('')}</tbody></table></div>`;
-  m.innerHTML = `<p class="note">ESPN standings ${metaTag('stand')} · seeds and clinch/elimination markers are ESPN’s (official). Playoff % is this app’s simulation.</p>${['AFC', 'NFC'].map(c => `<div class="card"><h2 style="margin-top:0">${c}</h2>${Object.keys(DIVS).filter(d => d.startsWith(c)).map(div).join('')}</div>`).join('')}<div class="card" id="poNote"><div class="note">Simulating remaining schedule…</div><div class="prog"><i id="pg"></i></div></div>`;
-  try { const y = NOW.year || (await loadCurrent()).year; const games = await loadSeason(y, p => prog(p)); const R = rateTeams(games.filter(g => g.stype !== 3)); await sleep(20); const po = playoffSim(games, R, 5000);
-    m.querySelectorAll('[data-po]').forEach(td => { const c = po[td.dataset.po]; td.innerHTML = c ? pc(c.po, 0) : '—'; td.title = c ? 'Division ' + pc(c.div, 0) : ''; });
-    const rem = games.filter(g => !g.done && g.stype !== 3); const sos = {}; rem.forEach(g => { (sos[g.home] = sos[g.home] || []).push(R.r[g.away] || 0); (sos[g.away] = sos[g.away] || []).push(R.r[g.home] || 0); });
-    const top1 = Object.entries(po).filter(([, c]) => c.one > .01).sort((a, b) => b[1].one - a[1].one);
-    $('poNote').innerHTML = `<h3 style="margin-top:0">Playoff model ${tag('model')}</h3><p class="note">5,000 simulations of the ${rem.length} remaining regular-season games using score-only SRS ratings (with rating noise). Tiebreakers simplified: win %, head-to-head, division record (division ties), conference record, then coin flip. Common games, strength of victory/schedule and multi-team procedures aren’t implemented, so treat close seeding races with caution and rely on ESPN’s clinch markers for official status.</p>
-    <h3>#1 seed odds</h3>${top1.map(([t, c]) => `<div class="game"><div>${logo(t)}${esc(t)}</div><b>${pc(c.one, 0)}</b></div>`).join('') || '<p class="mut">—</p>'}
-    <h3>Toughest remaining schedules (avg opponent SRS)</h3>${Object.entries(sos).map(([t, a]) => [t, mean(a), a.length]).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([t, v, n]) => `<div class="game"><div>${logo(t)}${esc(t)} <span class="note">${n} games</span></div><b>${sgn(v)}</b></div>`).join('')}`;
-  } catch (e) { $('poNote').innerHTML = errBox(e, 'season schedule'); }
+  const draw = () => {
+    const legend = `<div class="row note" style="gap:10px;margin:2px 0 8px"><span><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--acc);vertical-align:-1px"></i> Division leader</span><span><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:#3d9bff77;vertical-align:-1px"></i> Wild card</span>${Object.entries(CLINCH).map(([k, v]) => `<span><b style="color:${v[1]}">${k.toUpperCase()}</b> ${v[0]}</span>`).join('')}</div>`;
+    const head = `<div style="display:grid;grid-template-columns:3px 1fr 58px 46px 52px;gap:8px;font-size:11px;color:var(--dim);font-weight:650;padding:2px 0 4px"><i></i><span>Team</span><span style="text-align:right">W-L</span><span style="text-align:right">Diff</span><span style="text-align:right">Playoff%</span></div>`;
+    const divCard = d => `<div class="card" style="padding:10px 14px"><div style="display:flex;justify-content:space-between;align-items:center"><b>${esc(d)}</b></div>${head}${DIVS[d].map(a => ({ a, s: st[a] })).filter(x => x.s).sort((x, y) => pctOf(y.s) - pctOf(x.s) || (y.s.pf - y.s.pa) - (x.s.pf - x.s.pa)).map((x, i) => stRow(x.a, x.s, i)).join('')}</div>`;
+    const confTable = cf => { const ts = Object.keys(st).filter(a => confOf(a) === cf).sort((x, y) => (st[x].seed || 99) - (st[y].seed || 99) || pctOf(st[y]) - pctOf(st[x])); return `<div class="card" style="padding:10px 14px"><b>${cf}</b>${head}${ts.map((a, i) => (i === 7 ? '<div class="note" style="padding:4px 0;border-bottom:1px dashed var(--line2)">Outside the playoff line</div>' : '') + stRow(a, st[a], i)).join('')}</div>`; };
+    const body = STC.view === 'po' ? playoffPicture(st) : STC.view === 'conf' ? confTable('AFC') + confTable('NFC') : ['AFC', 'NFC'].map(c => Object.keys(DIVS).filter(d => d.startsWith(c)).map(divCard).join('')).join('');
+    m.innerHTML = `<div class="seg"><button data-v="div" class="${STC.view === 'div' ? 'on' : ''}">Divisions</button><button data-v="conf" class="${STC.view === 'conf' ? 'on' : ''}">Conference</button><button data-v="po" class="${STC.view === "po" ? "on" : ""}">Playoffs</button></div>
+     <p class="note" style="margin:0 0 4px">Records, seeds & clinch letters: ESPN (official) ${metaTag('stand')} · Playoff % is this app’s simulation ${tag('model')}. Tap a team for details.</p>${STC.view !== 'po' ? legend : ''}${body}
+     <div class="card" id="poNote">${STC.po ? poNoteHTML() : '<div class="note">Simulating the rest of the season…</div><div class="prog"><i id="pg"></i></div>'}</div>
+     <details class="card"><summary>How NFL tiebreakers work</summary><div class="note"><p><b>Two teams, same division:</b> head-to-head → division record → record in common games → conference record → strength of victory → strength of schedule → points-based steps → coin toss.</p><p><b>Two teams, different divisions (wild card):</b> head-to-head (if they played) → conference record → common games (min. 4) → strength of victory → strength of schedule → points-based steps → coin toss.</p><p><b>Three or more teams:</b> ties are first broken within divisions, then the steps above are applied among all tied teams, restarting whenever one team is eliminated.</p><p><b>This app’s playoff % uses a simplified version</b> (win %, head-to-head, division record, conference record, then coin flip). Close races can differ from the official procedure — ESPN’s seeds and clinch letters above are always the official status.</p></div></details>`;
+    m.querySelectorAll('.seg button').forEach(b => b.onclick = () => { STC.view = b.dataset.v; LS.set('stview', STC.view); draw(); });
+    m.querySelectorAll('.strow').forEach(r => r.onclick = () => { const a = r.dataset.t, x = $('stx-' + a); if (!x) return; const open = x.style.display === 'block'; m.querySelectorAll('.stx').forEach(e => e.style.display = 'none'); if (!open) { x.innerHTML = stDetail(a); x.style.display = 'block'; stSwing(a); } });
+  };
+  draw();
+  if (!STC.po) try { const y = NOW.year || (await loadCurrent()).year; const games = await loadSeason(y, p => prog(p)); const R = rateTeams(games.filter(g => g.stype !== 3)); STC.R = R; STC.games = games; STC.extra = standingsExtra(st, games); await sleep(20); STC.po = playoffSim(games, R, 5000); draw(); }
+    catch (e) { if ($('poNote')) $('poNote').innerHTML = errBox(e, 'season schedule'); }
 };
+function poNoteHTML() {
+  const top1 = Object.entries(STC.po).filter(([, c]) => c.one > .01).sort((a, b) => b[1].one - a[1].one).slice(0, 6); const rem = STC.games.filter(g => !g.done && g.stype !== 3).length;
+  const sos = Object.entries(STC.extra).filter(([, x]) => x.remN).sort((a, b) => b[1].remSos - a[1].remSos);
+  return `<b>Playoff model</b> ${tag('model')}<p class="note">5,000 simulations of the ${rem} remaining regular-season games using score-based team ratings with rating noise and simplified tiebreakers.</p>
+   <h3>#1 seed odds</h3>${top1.map(([t, c]) => `<div class="cmp" style="grid-template-columns:70px 1fr 44px"><div>${logo(t)}<b>${esc(t)}</b></div><div class="bar"><i style="width:${c.one * 100}%"></i></div><div class="r">${pc(c.one, 0)}</div></div>`).join('') || '<p class="mut">—</p>'}
+   <h3>Toughest remaining schedules (opponents’ win %)</h3>${sos.slice(0, 5).map(([t, x]) => `<div class="game" style="padding:6px 0"><div>${logo(t)}<b>${esc(t)}</b> <span class="note">${x.remN} games</span></div><b>${f1(x.remSos, 3).replace(/^0/, '')}</b></div>`).join('')}`;
+}
 
 // ---------- MODEL PERFORMANCE ----------
 VIEWS.model = async m => {
@@ -1520,7 +1666,7 @@ async function liveSimRun(g) {
 }
 
 // ---------- boot ----------
-$('menuBtn').onclick = openSheet; $('refBtn').onclick = refreshLive; $('sheet').onclick = e => { if (e.target.id === 'sheet') closeSheet(); };
+$('menuBtn').onclick = openSheet; $('refBtn').onclick = () => { STC.po = null; refreshLive(); }; $('backBtn').onclick = () => { if (history.length > 1) history.back(); else location.hash = 'home'; }; $('sheet').onclick = e => { if (e.target.id === 'sheet') closeSheet(); };
 window.addEventListener('hashchange', route); updNet();
 loadCurrent().catch(() => {}).finally(route);
 
