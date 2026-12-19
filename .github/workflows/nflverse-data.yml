@@ -1,0 +1,35 @@
+name: Update nflverse data
+on:
+  schedule:
+    - cron: '23 10 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install pandas numpy
+      - name: Download nflverse files
+        run: |
+          Y=$(date -u +%Y); M=$(date -u +%-m); if [ "$M" -lt 3 ]; then S=$((Y-1)); else S=$Y; fi
+          echo "SEASON=$S" >> "$GITHUB_ENV"
+          mkdir -p nv && cd nv
+          B=https://github.com/nflverse/nflverse-data/releases/download
+          for u in pbp/play_by_play_$S.csv.gz pbp/play_by_play_$((S-1)).csv.gz ftn_charting/ftn_charting_$S.csv stats_player/stats_player_week_$S.csv snap_counts/snap_counts_$S.csv nextgen_stats/ngs_passing.csv.gz nextgen_stats/ngs_receiving.csv.gz nextgen_stats/ngs_rushing.csv.gz officials/officials.csv; do
+            curl -sfL --retry 3 -o "$(basename "$u")" "$B/$u" || echo "Not available: $u"
+          done
+          ls -la
+      - name: Build app data
+        run: python build_data.py nv data "$SEASON"
+      - name: Save data to the repository
+        run: |
+          git config user.name "gridiron-data-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data
+          if git diff --cached --quiet; then echo "No changes"; else git commit -m "Update nflverse data" && git push; fi
