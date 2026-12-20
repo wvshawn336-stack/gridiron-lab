@@ -119,6 +119,13 @@ tr.on td{background:var(--acc2)}
 .stk{display:inline-block;font-weight:800;font-size:13px;padding:3px 8px;border-radius:8px;white-space:nowrap}.stk.big{font-size:15px;padding:4px 10px}
 .stk.w{background:#2fd27f22;color:var(--good)}.stk.l{background:#ff5c5c22;color:var(--bad)}
 .wlrow{display:flex;gap:4px;flex-wrap:wrap}
+/* light mode */
+body.light{--bg:#f4f6f9;--s1:#ffffff;--s2:#eef1f5;--s3:#e2e7ee;--line:#0b13200f;--line2:#0b13201f;--ink:#0d1420;--mut:#4f5d6c;--dim:#7b8794;--acc2:#3d9bff1f;--good:#0f9d58;--bad:#d93636;--warn:#b26a00;--est:#7b3fd1}
+body.light header,body.light .subnav{background:rgba(244,246,249,.9)}body.light nav.tab{background:rgba(255,255,255,.92)}
+body.light .card,body.light .kpi{box-shadow:0 1px 2px #0b132012}body.light .lgsw button.on{color:#fff}
+body.light .gin{background:#00000066}
+.gsr{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);cursor:pointer}.gsr:last-child{border-bottom:0}
+.glsc .glsHead{display:grid;grid-template-columns:1fr auto 1fr;text-align:center;margin:10px 0}.glsc .glsHead b{display:block;font-size:34px;line-height:1.1}.glsc .glsHead span{display:block}
 .wl{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:6px;font-size:12px;font-weight:800}.wl.w{background:#2fd27f26;color:var(--good)}.wl.l{background:#ff5c5c26;color:var(--bad)}.kpis.k3 .kpi{padding:8px 10px}.kpis.k3 .kpi b{font-size:15px}
 .why{margin:6px 0;padding-left:18px;font-size:13.5px}.why li{margin:3px 0}
 .badge.good{background:#2fd27f22;color:var(--good)}.badge.warn{background:#ffb02022;color:var(--warn)}
@@ -139,7 +146,7 @@ tr.on td{background:var(--acc2)}
 </style>
 </head>
 <body>
-<header><button class="ib" id="backBtn" aria-label="Back" style="display:none">‹</button><button class="ib" id="menuBtn" aria-label="All sections">☰</button><b id="ttl">Gridiron Lab</b><button class="ib" id="refBtn" aria-label="Refresh live data">↻</button><span id="net" class="dot" title="Data connection"></span></header>
+<header><button class="ib" id="backBtn" aria-label="Back" style="display:none">‹</button><button class="ib" id="menuBtn" aria-label="All sections">☰</button><b id="ttl">Gridiron Lab</b><button class="ib" id="srchBtn" aria-label="Search">⌕</button><button class="ib" id="refBtn" aria-label="Refresh live data">↻</button><span id="net" class="dot" title="Data connection"></span></header>
 <main id="main"><div class="sk" style="height:22px;width:55%"></div><div class="sk"></div><div class="sk" style="width:85%"></div><div class="sk" style="height:90px;border-radius:14px;margin-top:14px"></div><div class="sk" style="height:90px;border-radius:14px"></div></main>
 <nav class="tab" id="tabs"></nav>
 <div id="sheet"><div id="sheetBox"><div id="sheetBar"><b id="sheetT"></b><button class="sm" onclick="closeSheet()">✕ Close</button></div><div id="sheetIn"></div></div></div>
@@ -155,7 +162,7 @@ function GLsimulate(cfg, n, seed, progress) {
   function gamma(k, th) { var d = k - 1 / 3, c = 1 / Math.sqrt(9 * d); for (;;) { var x = norm(), v = 1 + c * x; if (v <= 0) continue; v = v * v * v; var u = rnd(); if (u < 1 - 0.0331 * x * x * x * x) return d * v * th; if (Math.log(u) < 0.5 * x * x + d * (1 - v + Math.log(v))) return d * v * th; } }
   function expo(m) { return -Math.log(1 - rnd()) * m; }
 
-  var F = ['pts','h1','h2','pa','cmp','py','sk','int','ptd','ra','ry','rtd','fum','plays','fga','fgm','pen'];
+  var F = ['pts','h1','h2','pa','cmp','py','sk','int','ptd','ra','ry','rtd','fum','plays','fga','fgm','pen','q1','q2','q3','q4','qot'];
   var out = { n: n, drive: new Int8Array(n), ot: new Uint8Array(n), tie: new Uint8Array(n), firstScore: new Int8Array(n), maxLeadH: new Int16Array(n), maxLeadA: new Int16Array(n), home: {}, away: {} };
   F.forEach(function (f) { out.home[f] = new Float32Array(n); out.away[f] = new Float32Array(n); });
   var W = cfg.whatif || {};
@@ -166,6 +173,7 @@ function GLsimulate(cfg, n, seed, progress) {
   function addScore(t, p) {
     score[t] += p; if (firstScorer < 0) firstScorer = t;
     if (half === 1) st[t].h1 += p; else st[t].h2 += p;
+    if (inOT) st[t].qot += p; else if (half === 1) { if (clock > 2700) st[t].q1 += p; else st[t].q2 += p; } else { if (clock > 900) st[t].q3 += p; else st[t].q4 += p; }
     var d = score[t] - score[1 - t]; if (d > maxL[t]) maxL[t] = d;
   }
   function kickoffTo(t) { poss = t; ball = Math.max(15, Math.min(45, Math.round(T[t].ret + norm() * 5))); if (rnd() < 0.003) { addScore(t, 7); kickoffTo(1 - t); return; } down = 1; togo = 10; }
@@ -281,7 +289,7 @@ function GLsimulate(cfg, n, seed, progress) {
       var b = t === 0 ? cfg.home : cfg.away; T[t] = b;
       var mo = Math.exp(norm() * b.sdOff), mt = Math.exp(norm() * b.sdTO), mr = Math.exp(norm() * b.sdOff * 0.8);
       O[t] = { passRate: b.passRate, sack: b.sack, intr: b.intr * mt, cmp: Math.min(0.85, b.cmp * Math.pow(mo, 0.35)), ypComp: b.ypComp * Math.pow(mo, 0.65), ypcMu: b.ypc * mr + 0.25 - b.big * 24, big: b.big, fumRun: b.fumRun * mt, fumRec: b.fumRec * mt, pen: b.pen, xp: b.xp, fgA: b.fgA, maxFG: b.maxFG, punt: b.punt, aggr: b.aggr };
-      st[t] = { pts: 0, h1: 0, h2: 0, pa: 0, cmp: 0, py: 0, sk: 0, 'int': 0, ptd: 0, ra: 0, ry: 0, rtd: 0, fum: 0, plays: 0, fga: 0, fgm: 0, pen: 0 };
+      st[t] = { pts: 0, h1: 0, h2: 0, pa: 0, cmp: 0, py: 0, sk: 0, 'int': 0, ptd: 0, ra: 0, ry: 0, rtd: 0, fum: 0, plays: 0, fga: 0, fgm: 0, pen: 0, q1: 0, q2: 0, q3: 0, q4: 0, qot: 0 };
     }
     score[0] = 0; score[1] = 0; maxL[0] = 0; maxL[1] = 0; firstScorer = -1; inOT = false; gameOver = false;
     var S0 = cfg.start;
@@ -321,7 +329,7 @@ function GLsimulate(cfg, n, seed, progress) {
 <script>
 // ================= GRIDIRON LAB — CORE (data, models) =================
 'use strict';
-const VERSION = "4.2.0 (2026-12-20)";
+const VERSION = "4.4.0 (2026-12-20)";
 const SITE = 'https://site.api.espn.com/apis/site/v2/sports/football/nfl';
 const STAND = 'https://site.api.espn.com/apis/v2/sports/football/nfl/standings';
 const WEB = 'https://site.web.api.espn.com/apis/common/v3/sports/football/nfl';
@@ -619,9 +627,10 @@ function rateTeams(games, prior, k = 2.5) {
     o[t] = (sum(L.map(x => x.pf - avg + (d[x.opp] || 0))) + k * (prior?.o?.[t] || 0)) / (n + k);
     d[t] = (sum(L.map(x => x.pa - avg - (o[x.opp] || 0))) + k * (prior?.d?.[t] || 0)) / (n + k); });
   const mr = mean(Object.values(r)) || 0; teams.forEach(t => r[t] -= mr);
-  return { r, o, d, avg, n: fin.length };
+  return { r, o, d, avg, n: fin.length, gm: typeof glsFitNfl === 'function' ? glsFitNfl(fin) : null };
 }
-const predGame = (R, h, a, neutral) => { const sp = (R.r[h] || 0) - (R.r[a] || 0) + (neutral ? 0 : HFA); return { spread: sp, p: Phi(sp / MSD), hp: R.avg + (R.o[h] || 0) + (R.d[a] || 0) + (neutral ? 0 : HFA / 2), ap: R.avg + (R.o[a] || 0) + (R.d[h] || 0) - (neutral ? 0 : HFA / 2) }; };
+function predGame(R, h, a, neutral, env) { if (R && R.gm && typeof glsPredict === 'function') { const P = glsPredict(R.gm, h, a, Object.assign({ neutral }, env || {})); return { spread: P.m, p: P.p, hp: P.hp, ap: P.ap, P }; } return predGameOld(R, h, a, neutral); }
+const predGameOld = (R, h, a, neutral) => { const sp = (R.r[h] || 0) - (R.r[a] || 0) + (neutral ? 0 : HFA); return { spread: sp, p: Phi(sp / MSD), hp: R.avg + (R.o[h] || 0) + (R.d[a] || 0) + (neutral ? 0 : HFA / 2), ap: R.avg + (R.o[a] || 0) + (R.d[h] || 0) - (neutral ? 0 : HFA / 2) }; };
 function eloRun(seasons) { // seasons: [[games...],...] chronological; returns per-game predictions
   const E = {}, preds = []; const K = 20, HE = 48;
   seasons.forEach((games, si) => { Object.keys(E).forEach(t => E[t] = 1505 + (E[t] - 1505) * 2 / 3);
@@ -957,7 +966,7 @@ function summarize(r) {
   for (let i = 0; i < n; i++) { const m = H[i] - A[i]; mar[i] = m; tot[i] = H[i] + A[i]; if (m > 0) hw++; else if (m < 0) aw++; else tie++; if (r.ot[i]) ot++; if (Math.abs(m) >= 17) blow++; if (Math.abs(m) <= 7) close++; }
   const ph = hw / n, se = Math.sqrt(ph * (1 - ph) / n);
   const q = (a, ...qs) => qs.map(x => quant(a, x));
-  const st = side => { const o = r[side], m = k => mean(Array.from(o[k])); return { pts: m('pts'), med: quant(o.pts, .5), q: q(o.pts, .1, .25, .75, .9), h1: m('h1'), h2: m('h2'), pa: m('pa'), cmp: m('cmp'), py: m('py'), sk: m('sk'), int: m('int'), ptd: m('ptd'), ra: m('ra'), ry: m('ry'), rtd: m('rtd'), fum: m('fum'), plays: m('plays'), fga: m('fga'), fgm: m('fgm'), pen: m('pen') }; };
+  const st = side => { const o = r[side], m = k => mean(Array.from(o[k])); return { qs: o.q1 ? [m('q1'), m('q2'), m('q3'), m('q4'), m('qot')] : null, pts: m('pts'), med: quant(o.pts, .5), q: q(o.pts, .1, .25, .75, .9), h1: m('h1'), h2: m('h2'), pa: m('pa'), cmp: m('cmp'), py: m('py'), sk: m('sk'), int: m('int'), ptd: m('ptd'), ra: m('ra'), ry: m('ry'), rtd: m('rtd'), fum: m('fum'), plays: m('plays'), fga: m('fga'), fgm: m('fgm'), pen: m('pen') }; };
   return { n, ph, pa: aw / n, pt: tie / n, se, ot: ot / n, blow: blow / n, close: close / n, mar, tot, marMean: mean(Array.from(mar)), marMed: quant(mar, .5), totMean: mean(Array.from(tot)), totMed: quant(tot, .5), totQ: q(tot, .1, .25, .75, .9), marQ: q(mar, .1, .25, .75, .9), h: st('home'), a: st('away'), raw: r };
 }
 // ----- player opportunity model: allocate each simulated game's team volume to players (keeps game-script correlation) -----
@@ -1228,25 +1237,34 @@ async function runMatchup(M, n, seed) {
     try { const ag = season.filter(g => g.home === M.away && !g.neutral && g.city).pop(); if (ag && M.city) { const a = await geocode(ag.city, ag.st, ag.country), b = M.loc || await geocode(M.city, M.st, M.country); M.travel = Math.round(hav(a, b)); M.awayCity = ag.city; } } catch (e) {}
     const last = t => season.filter(g => g.done && (g.home === t || g.away === t) && new Date(g.date) < new Date(M.date)).sort((x, y) => new Date(y.date) - new Date(x.date))[0];
     M.rest = { h: last(M.home) ? Math.round((new Date(M.date) - new Date(last(M.home).date)) / 864e5) : null, a: last(M.away) ? Math.round((new Date(M.date) - new Date(last(M.away).date)) / 864e5) : null };
-    const R = rateTeams(season.filter(g => g.stype !== 3)); M.srs = predGame(R, M.home, M.away, M.neutral); M.season = season; M.R = R;
+    await glsEnsurePrev(year); const R = rateTeams(season.filter(g => g.stype !== 3)); M.season = season; M.R = R;
+    M.glsEnv = glsEnvNfl({ home: M.home, away: M.away, date: M.date, neutral: M.neutral, indoor: M.indoor }, season, { restH: M.rest.h, restA: M.rest.a, windMph: M.wx?.wind ?? null, tempF: M.wx?.temp ?? null });
+    M.srs = predGame(R, M.home, M.away, M.neutral, M.glsEnv);
     M.sum = sum_;
     // pools for projections
     M.pool = { h: playerPool(rh, dh, pst, year, TSTATS[M.hid].own, M.avCtx.h), a: playerPool(ra, da, pst, year, TSTATS[M.aid].own, M.avCtx.a) };
     // run: injury-adjusted baseline + full strength
     const cfg = buildConfig(M), cfgFull = buildConfig(M, { fullStrength: true });
+    // the play-by-play engine is tied to the validated score engine (full strength), then injuries are measured by simulating with and without them
+    if (M.srs.P) { step(.78, 'Calibrating simulation to the score engine'); const mult = await glsCalibrate(cfgFull, M.srs.P.hp, M.srs.P.ap); glsApplyMult(cfg, mult); }
     step(.8, `Simulating ${n.toLocaleString()} games`); const t0 = performance.now();
     const r1 = await runSim(cfg, n, seed, p => step(.8 + p * .12, `Simulating ${n.toLocaleString()} games… ${Math.round(p * 100)}%`));
     const r2 = await runSim(cfgFull, Math.min(n, 20000), seed, p => step(.92 + p * .06, 'Full-strength comparison…'));
     const ms = performance.now() - t0;
     SIMST = { M, cfg, base: summarize(r1), full: summarize(r2), seed, n, ms, warn, scen: [], t: Date.now() };
+    if (M.srs.P) { const P = M.srs.P, dH = SIMST.base.h.pts - SIMST.full.h.pts, dA = SIMST.base.a.pts - SIMST.full.a.pts; const hp = Math.max(0, P.hp + dH), ap = Math.max(0, P.ap + dA);
+      const fin = Object.assign({}, P, { hp, ap, m: hp - ap, t: hp + ap, fx: P.fx.concat(Math.abs(dH - dA) >= .3 || Math.abs(dH + dA) >= .3 ? [{ lab: 'Missing starters (simulated with and without them)', dm: dH - dA, dt: dH + dA, kind: 'personnel' }] : []) });
+      fin.p = Phi(fin.m / P.sdM); fin.scen = glsScen(fin.m, fin.t, P.sdM, P.sdT); SIMST.final = fin;
+      if (M.eventId) { const wk = (season.find(g => g.id === M.eventId) || {}).week; ldRecord({ lg: 'nfl', id: M.eventId, date: M.date, h: M.home, a: M.away, week: wk, line: M.line, total: M.total }, { hp: fin.hp, ap: fin.ap, p: fin.p, conf: glsConfidence(fin).lab, src: 'simulator', flags: fin.fx.map(x => x.lab) }); } }
     SIMST.proj = { h: projectPlayers(M.pool.h, 'home', r1, {}), a: projectPlayers(M.pool.a, 'away', r1, {}) };
+    if (M.eventId) { const pr = []; [['h', M.home], ['a', M.away]].forEach(([s, tm]) => { const X = SIMST.proj[s]; if (!X) return; if (X.qb && X.qbLine) pr.push({ name: X.qb.name, team: tm, k: 'py', proj: X.qbLine.py.mean }); X.players.forEach(q => { if (q.ruy.mean >= 20) pr.push({ name: q.p.name, team: tm, k: 'ruy', proj: q.ruy.mean }); if (q.ry.mean >= 20) pr.push({ name: q.p.name, team: tm, k: 'ry', proj: q.ry.mean }); }); }); ldPlayers('nfl', M.eventId, pr.slice(0, 24)); }
     if (M.eventId) { const tr = LS.get('tracker', []).filter(x => x.id !== M.eventId); tr.push({ id: M.eventId, t: Date.now(), home: M.home, away: M.away, y: year, p: SIMST.base.ph + SIMST.base.pt / 2, mh: SIMST.base.h.pts, ma: SIMST.base.a.pts, srs: M.srs.p, mkt: M.line != null ? Phi(-M.line / MSD) : null, line: M.line }); LS.set('tracker', tr.slice(-300)); }
     renderSim();
   } catch (e) { console.error(e); out.innerHTML = errBox(e, 'the matchup'); }
 }
 function renderSim() {
   const S = SIMST, M = S.M, B = S.base, F = S.full, out = $('simOut'); if (!out) return;
-  const tH = TM[M.home], tA = TM[M.away], ph = B.ph + B.pt / 2;
+  const tH = TM[M.home], tA = TM[M.away], FS = S.final, ph = FS ? FS.p : B.ph + B.pt / 2; const PTS = FS ? { h: FS.hp, a: FS.ap } : { h: B.h.pts, a: B.a.pts };
   const L = n => (n > 0 ? M.home : M.away) + ' ' + sgn(-Math.abs(n));
   const mkt = M.line != null ? -M.line : null;
   const edges = edgeTable(M);
@@ -1256,19 +1274,19 @@ function renderSim() {
    <div style="background:linear-gradient(100deg, ${cA}55, transparent 45%, transparent 55%, ${cH}55);padding:14px 14px 10px">
     <div class="note" style="text-align:center">${esc(new Date(M.date).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))} · ${esc(M.venue || '')}${M.neutral ? ' (neutral)' : ''}</div>
     <div style="display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:6px;margin-top:8px">
-     <div style="text-align:center">${TM[M.away]?.logo ? `<img src="${esc(TM[M.away].logo)}" alt="" style="width:46px;height:46px;object-fit:contain" onerror="this.remove()">` : ''}<div style="font-weight:800">${esc(M.away)}</div><div style="font-size:34px;font-weight:800;line-height:1.1">${f1(B.a.pts, 0)}</div><div class="note">${pc(1 - ph, 0)} win</div></div>
+     <div style="text-align:center">${TM[M.away]?.logo ? `<img src="${esc(TM[M.away].logo)}" alt="" style="width:46px;height:46px;object-fit:contain" onerror="this.remove()">` : ''}<div style="font-weight:800">${esc(M.away)}</div><div style="font-size:34px;font-weight:800;line-height:1.1">${f1(PTS.a, 0)}</div><div class="note">${pc(1 - ph, 0)} win</div></div>
      <div>${donut(ph, cA, cH)}</div>
-     <div style="text-align:center">${TM[M.home]?.logo ? `<img src="${esc(TM[M.home].logo)}" alt="" style="width:46px;height:46px;object-fit:contain" onerror="this.remove()">` : ''}<div style="font-weight:800">${esc(M.home)}</div><div style="font-size:34px;font-weight:800;line-height:1.1">${f1(B.h.pts, 0)}</div><div class="note">${pc(ph, 0)} win</div></div></div>
-    <p class="note" style="text-align:center;margin:8px 0 0">Projected score (average of ${B.n.toLocaleString()} simulated games) ${tag('model')}</p></div>
+     <div style="text-align:center">${TM[M.home]?.logo ? `<img src="${esc(TM[M.home].logo)}" alt="" style="width:46px;height:46px;object-fit:contain" onerror="this.remove()">` : ''}<div style="font-weight:800">${esc(M.home)}</div><div style="font-size:34px;font-weight:800;line-height:1.1">${f1(PTS.h, 0)}</div><div class="note">${pc(ph, 0)} win</div></div></div>
+    <p class="note" style="text-align:center;margin:8px 0 0">${FS ? 'Projected score: validated score engine + simulated injury impact' : `Projected score (average of ${B.n.toLocaleString()} simulated games)`} ${tag('model')}</p></div>
    <div style="padding:12px 14px">
-    <div class="kpis"><div class="kpi"><span>Spread</span><b>${L(B.marMean)}</b></div><div class="kpi"><span>Total</span><b>${f1(B.totMean)}</b></div><div class="kpi"><span>One-score game</span><b>${pc(B.close, 0)}</b></div><div class="kpi"><span>Overtime</span><b>${pc(B.ot)}</b></div></div>
+    <div class="kpis"><div class="kpi"><span>Spread</span><b>${L(FS ? FS.m : B.marMean)}</b></div><div class="kpi"><span>Total</span><b>${f1(FS ? FS.t : B.totMean)}</b></div><div class="kpi"><span>One-score game</span><b>${pc(B.close, 0)}</b></div><div class="kpi"><span>Overtime</span><b>${pc(B.ot)}</b></div></div>
     <div class="scroll" style="margin-top:10px"><table><thead><tr><th>Source</th><th>${esc(M.home)} win</th><th>Spread</th><th>Total</th></tr></thead><tbody>
-    <tr><td>This simulator</td><td>${pc(ph)}</td><td>${L(B.marMean)}</td><td>${f1(B.totMean)}</td></tr>
-    <tr><td>Score-based rating</td><td>${pc(M.srs.p)}</td><td>${L(M.srs.spread)}</td><td>${f1(M.srs.hp + M.srs.ap)}</td></tr>
+    ${FS ? `<tr><td>Final projection</td><td>${pc(FS.p)}</td><td>${L(FS.m)}</td><td>${f1(FS.t)}</td></tr><tr><td>Score engine (full strength)</td><td>${pc(M.srs.p)}</td><td>${L(M.srs.spread)}</td><td>${f1(M.srs.hp + M.srs.ap)}</td></tr><tr><td>Play-by-play simulation</td><td>${pc(B.ph + B.pt / 2)}</td><td>${L(B.marMean)}</td><td>${f1(B.totMean)}</td></tr>` : `<tr><td>This simulator</td><td>${pc(ph)}</td><td>${L(B.marMean)}</td><td>${f1(B.totMean)}</td></tr><tr><td>Score-based rating</td><td>${pc(M.srs.p)}</td><td>${L(M.srs.spread)}</td><td>${f1(M.srs.hp + M.srs.ap)}</td></tr>`}
     ${M.line != null ? `<tr><td>Market</td><td>${pc(Phi(mkt / MSD))}<span class="note">*</span></td><td>${L(mkt)}</td><td>${f1(M.total)}</td></tr>` : ''}
     ${S.M.sum?.pred?.h != null ? `<tr><td>ESPN FPI</td><td>${f1(S.M.sum.pred.h)}%</td><td>—</td><td>—</td></tr>` : ''}</tbody></table></div>
     <p class="note">The simulator and score-based rating are this app’s models ${tag('model')}. ${M.line != null ? `Market (${esc(M.prov || 'sportsbook via ESPN')}) and ESPN FPI are live third-party numbers ${tag('live')}; *market win % is converted from the spread, not the moneyline. ` : ''}${B.n.toLocaleString()} sims in ${(S.ms / 1000).toFixed(1)} s · seed ${S.seed} · simulation error ±${pc(1.96 * B.se)}. Blowout (17+): ${pc(B.blow)} · tie ${pc(B.pt, 2)}.</p>
     ${S.warn.length ? `<div class="na"><b>Data gaps for this run</b><br>${S.warn.map(esc).join('<br>')}</div>` : ''}</div></div>
+  ${FS ? glsCard(FS, { abbr: M.home, short: M.home }, { abbr: M.away, short: M.away }, { lg: 'nfl', line: M.line, total: M.total, neutral: M.neutral, poss: glsPossNfl(M), qs: { h: B.h.qs, a: B.a.qs }, to: { h: B.h.int + B.h.fum, a: B.a.int + B.a.fum }, yds: { h: B.h, a: B.a }, uncert: [M.wx ? '' : (M.indoor === false && (new Date(M.date) - Date.now()) / 864e5 > 15 ? 'Weather forecast not available yet (more than 15 days out).' : ''), (M.avCtx?.h?.report || M.avCtx?.a?.report) ? '' : 'Official injury report not released yet — availability may change.'].filter(Boolean) }) : ''}
   <div class="card"><b>Why this result</b> ${tag('model')}<p class="note" style="margin:4px 0 8px">How many points each matchup moves the projected margin, measured by re-running the simulation with that one factor set to league average.</p><div id="drivers"><div class="sk"></div><div class="sk" style="width:80%"></div><div class="sk" style="width:60%"></div></div></div>
   <div class="card"><b>Team comparison</b>${teamCompare(M)}</div>
   <div class="card"><b>Projected stat lines</b> ${tag('model')}${statLines(S, M)}</div>
@@ -1920,14 +1938,15 @@ function pkWalkForward() {
 async function pkComputeAI(onProg, force) {
   if (PK.aiBusy) return; PK.aiBusy = true;
   try { await loadLeague(); computeLeague();
-    const todo = PK.games.filter(g => !pkLocked(g) && g.hid && g.aid && TSTATS[g.hid] && TSTATS[g.aid] && (force || !PK.ai[g.id] || !/^sim/.test(PK.ai[g.id].m || '') || Date.now() - PK.ai[g.id].t > 864e5 || (g.week <= PK.curWeek + 1 && PK.ai[g.id].m === 'sim')));
+    const todo = PK.games.filter(g => !pkLocked(g) && g.hid && g.aid && TSTATS[g.hid] && TSTATS[g.aid] && (force || !PK.ai[g.id] || !/^engine/.test(PK.ai[g.id].m || '') || Date.now() - PK.ai[g.id].t > 864e5 || (g.week <= PK.curWeek + 1 && PK.ai[g.id].m === 'engine')));
     // injury/QB context for this week and next (one shared implementation with the Matchup Simulator)
     const Ms = todo.map(g => ({ eventId: g.id, hid: g.hid, aid: g.aid, home: g.home, away: g.away, neutral: g.neutral, indoor: true, miss: { h: [], a: [] }, backupQB: {}, qbOutInj: {} }));
     const near = todo.map(g => g.week >= PK.curWeek && g.week <= PK.curWeek + 1);
     await pool(Ms.map((M, i) => [M, i]).filter(([, i]) => near[i]), 4, async ([M]) => { try { await matchupContext(M, PK.year); M._ctx = true; } catch (e) {} });
+    await glsEnsurePrev(PK.year); const RA = rateTeams(PK.games);
     for (let i = 0; i < todo.length; i++) { const g = todo[i]; const M = Ms[i];
-      const r = await runSim(buildConfig(M), 1500, 1000 + i); let hw = 0, tie = 0, hs = 0, as = 0; for (let k = 0; k < r.n; k++) { const d = r.home.pts[k] - r.away.pts[k]; if (d > 0) hw++; else if (d === 0) tie++; hs += r.home.pts[k]; as += r.away.pts[k]; }
-      PK.ai[g.id] = { p: (hw + tie / 2) / r.n, hs: hs / r.n, as: as / r.n, t: Date.now(), m: M._ctx ? 'sim+inj' : 'sim', inj: M._ctx ? contextNotes(M) : undefined }; onProg && onProg((i + 1) / todo.length); }
+      const env = glsEnvNfl(g, PK.games, { qbH: !!(M.qbOutInj?.h || M.newQB?.h), qbA: !!(M.qbOutInj?.a || M.newQB?.a) }); const pr = predGame(RA, g.home, g.away, g.neutral, env);
+      PK.ai[g.id] = { p: pr.p, hs: pr.hp, as: pr.ap, t: Date.now(), m: M._ctx ? 'engine+inj' : 'engine', inj: M._ctx ? contextNotes(M) : undefined }; onProg && onProg((i + 1) / todo.length); }
     LS.set('pk:ai', PK.ai); PK.mcCache = {};
   } finally { PK.aiBusy = false; }
 }
@@ -1953,7 +1972,7 @@ VIEWS.pickem = async m => {
   m.innerHTML = '<div class="sk"></div><div class="sk" style="width:70%"></div><div class="prog"><i id="pg"></i></div>';
   try { await pkData(p => prog(p)); } catch (e) { m.innerHTML = errBox(e, 'the schedule'); return; }
   pkRender(m);
-  if (!PK.aiBusy && PK.games.some(g => !pkLocked(g) && (!PK.ai[g.id] || !/^sim/.test(PK.ai[g.id].m || '') || Date.now() - PK.ai[g.id].t > 864e5 || (g.week <= PK.curWeek + 1 && PK.ai[g.id].m === 'sim')))) { const s = $('pkAI'); pkComputeAI(p => { if ($('pkAI')) $('pkAI').innerHTML = `Updating AI predictions… ${Math.round(p * 100)}%`; }).then(() => { if (location.hash.startsWith('#pickem')) pkRender(m); }); }
+  if (!PK.aiBusy && PK.games.some(g => !pkLocked(g) && (!PK.ai[g.id] || !/^engine/.test(PK.ai[g.id].m || '') || Date.now() - PK.ai[g.id].t > 864e5 || (g.week <= PK.curWeek + 1 && PK.ai[g.id].m === 'engine')))) { const s = $('pkAI'); pkComputeAI(p => { if ($('pkAI')) $('pkAI').innerHTML = `Updating AI predictions… ${Math.round(p * 100)}%`; }).then(() => { if (location.hash.startsWith('#pickem')) pkRender(m); }); }
 };
 function pkRender(m) {
   m = m || $('main');
@@ -2162,7 +2181,7 @@ function pkAIPoints(w) { // AI ranks every game of the week by its own confidenc
 }
 function pkPointWeeks() { return [...new Set(PK.games.filter(x => x.done && PK.picks[x.id]?.c).map(x => x.week))].sort((a, b) => a - b); }
 function pkAtsResult(g, team) { if (!g.done || g.line == null || !team) return null; const m = g.hs - g.as, need = -g.line; if (Math.abs(m - need) < 1e-9) return 'push'; const homeCovers = m > need; return (team === g.home) === homeCovers ? 'win' : 'loss'; }
-function pkAIats(g) { if (g.line == null) return null; const a = PK.ai[g.id]; const proj = a && /^sim/.test(a.m || '') ? a.hs - a.as : (STC.R ? predGame(STC.R, g.home, g.away, g.neutral).spread : 0); return proj > -g.line ? g.home : g.away; }
+function pkAIats(g) { if (g.line == null) return null; const a = PK.ai[g.id]; const proj = a && /^(sim|engine)/.test(a.m || '') ? a.hs - a.as : (STC.R ? predGame(STC.R, g.home, g.away, g.neutral).spread : 0); return proj > -g.line ? g.home : g.away; }
 function pkAtsGraded() { return PK.games.filter(g => g.done && PKATS[g.id] && g.line != null).map(g => ({ g, r: pkAtsResult(g, PKATS[g.id]), ai: pkAtsResult(g, pkAIats(g)) })); }
 function pkAtsAll() { return PK.games.filter(g => g.done && g.line != null && g.line !== 0).map(g => ({ r: pkAtsResult(g, pkAIats(g)) })); }
 const pkRecTxt = a => `${a.filter(x => x.r === 'win').length}-${a.filter(x => x.r === 'loss').length}${a.some(x => x.r === 'push') ? '-' + a.filter(x => x.r === 'push').length : ''}`;
@@ -2496,6 +2515,138 @@ async function avTeamCtx(abbr) {
 // "played" list, so they're dropped once and refetched (prevents an old cached status overriding newer information).
 try { if (LS.get('avv', 0) < 2) { const ks = []; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (/^gl:c:(ro|dc|sum|cfb:ro):/.test(k)) ks.push(k); } ks.forEach(k => localStorage.removeItem(k)); LS.set('avv', 2); } } catch (e) {}
 
+// ================= GL SCORE ENGINE — team scoring model for NFL and college (calibrated separately) =================
+// Each team gets an OFFENSE and a DEFENSE rating in points vs league average, fitted by weighted ridge regression on every
+// prior game (opponent-adjusted, so 40 points against a weak defense count for less than 40 against a strong one).
+// Recent games weigh more (exponential decay); last season carries over with a regression factor; blowout margins past a cap
+// are compressed (garbage time). Expected points for each team are computed independently:
+//   home pts = league avg + home offense + away defense + home-field/2 + environment
+// Win probability and score scenarios come from a fitted distribution of margin and total around those expectations.
+// Every coefficient below was fitted on historical seasons and then tested on LATER seasons the fit never saw.
+const GLS_CFG = {
+  // fitted on NFL 2010–2017 (core + environment), home-edge setting chosen on 2018–2020; tested on 2021–2026
+  nfl: {tk: 0.824, tau: 250, carry: 0.9, lam: 6, cap: 99, rho: 0.35, hfa: 2.5, hfaN: 10, split: false, sm0: 13.22, sm1: 0, st0: 5.98, st1: 0.164, minPts: 3, env: {rest: 0.091, bye: 0.62, short: 0, tz: -0.361, qb: -2.575, windFree: 5, windT: -0.183, cold: 0, dome: 1.055}, fcs: 0},
+  // fitted on college 2016–2019; tested on 2021–2025 (2020 excluded: COVID schedules)
+  cfb: {tk: 0.68, tau: 350, carry: 0.6, lam: 0.5, cap: 99, rho: 0.4, hfa: 2.5, hfaN: 0, split: false, fcs: 28, sm0: 16.56, sm1: 0, st0: 10.23, st1: 0.124, minPts: 0, env: {rest: 0.034, bye: 0, short: 0, tz: 0, qb: 0, windT: 0, windFree: 99, cold: 0, dome: 0}}
+};
+// games: [{t: ms, h, a, hs, as, neutral, nonH, nonA}] — nonH/nonA = team is non-FBS (college only)
+function glsFit(games, lg, asOf, over) {
+  const C = Object.assign({}, GLS_CFG[lg], over || {}); const G = []; const teams = new Map();
+  for (const g of games) { if (g.t >= asOf || g.hs == null || g.as == null) continue; const age = (asOf - g.t) / 864e5; if (age > 3.2 * 365) continue;
+    const seasonsBack = Math.max(0, Math.floor(age / 365 + .15)); const w = Math.exp(-age / C.tau) * (seasonsBack ? Math.pow(C.carry, seasonsBack) : 1); if (w < .004) continue;
+    let hs = g.hs, as = g.as; const m = hs - as; if (Math.abs(m) > C.cap) { const ex = (Math.abs(m) - C.cap) * (1 - C.rho); const k = C.split ? ex / 2 : ex; if (m > 0) { hs -= k; if (C.split) as += k; } else { as -= k; if (C.split) hs += k; } } // compress garbage-time margin
+    G.push({ h: g.h, a: g.a, hs, as, w, hf: g.neutral ? 0 : C.hfa / 2 }); if (!teams.has(g.h)) teams.set(g.h, !!g.nonH); if (!teams.has(g.a)) teams.set(g.a, !!g.nonA); }
+  let W = 0, S = 0; G.forEach(x => { W += 2 * x.w; S += x.w * (x.hs + x.as); }); const avg = W ? S / W : (lg === 'cfb' ? 28 : 22);
+  const o = {}, d = {}, pr = {}, nW = {}; let by = {}; teams.forEach((non, t) => { pr[t] = non && C.fcs ? C.fcs / 2 : 0; o[t] = -pr[t]; d[t] = pr[t]; nW[t] = 0; by[t] = []; });
+  G.forEach(x => { by[x.h].push([x.a, x.hs - x.hf, x.as + x.hf, x.w]); by[x.a].push([x.h, x.as + x.hf, x.hs - x.hf, x.w]); nW[x.h] += x.w; nW[x.a] += x.w; });
+  // home-field edge re-estimated from recent games each fit (it has changed a lot over time), shrunk toward the prior C.hfa
+  let hfa = C.hfa;
+  for (let it = 0; it < 40; it++) {
+    if (it % 4 === 0) { G.forEach(x => { if (x.hf) x.hf = hfa / 2; }); by = {}; teams.forEach((n, t) => by[t] = []); G.forEach(x => { by[x.h].push([x.a, x.hs - x.hf, x.as + x.hf, x.w]); by[x.a].push([x.h, x.as + x.hf, x.hs - x.hf, x.w]); }); }
+    for (const t of teams.keys()) { const L = by[t]; let so = 0, sd = 0, sw = 0;
+      for (const [op, pf, pa, w] of L) { so += w * (pf - avg - d[op]); sd += w * (pa - avg - o[op]); sw += w; }
+      o[t] = (so - C.lam * pr[t]) / (sw + C.lam); d[t] = (sd + C.lam * pr[t]) / (sw + C.lam); }
+    if (C.hfaN && it % 4 === 3) { let sm = 0, sw = 0; G.forEach(x => { if (!x.hf) return; sm += x.w * ((x.hs - x.as) - (o[x.h] + d[x.a] - o[x.a] - d[x.h])); sw += x.w; }); hfa = (sm + C.hfaN * C.hfa) / (sw + C.hfaN); } }
+  // center FBS/NFL teams so league average stays the anchor
+  const core = [...teams.keys()].filter(t => !teams.get(t)); const mo = core.length ? core.reduce((s, t) => s + o[t], 0) / core.length : 0, md = core.length ? core.reduce((s, t) => s + d[t], 0) / core.length : 0;
+  teams.forEach((n, t) => { o[t] -= mo; d[t] -= md; });
+  return { lg, C: Object.assign({}, C, { hfa }), avg, o, d, nW, asOf, games: G.length };
+}
+// env: { neutral, restH, restA (days since last game), tzA (time zones crossed by away team), qbH/qbA (starting QB changed / out), windMph, tempF, dome (true/false), nonH, nonA }
+function glsPredict(M, h, a, env = {}) {
+  const C = M.C, E = C.env; const fx = [];
+  const rating = t => ({ o: M.o[t] ?? (env['non' + (t === h ? 'H' : 'A')] && C.fcs ? -C.fcs / 2 : 0), d: M.d[t] ?? (env['non' + (t === h ? 'H' : 'A')] && C.fcs ? C.fcs / 2 : 0), known: M.o[t] != null });
+  const H = rating(h), A = rating(a);
+  let hp = M.avg + H.o + A.d, ap = M.avg + A.o + H.d; const add = (lab, dm, dt, kind) => { if (Math.abs(dm) < .05 && Math.abs(dt) < .05) return; hp += dm / 2 + dt / 2; ap += -dm / 2 + dt / 2; fx.push({ lab, dm, dt, kind }); };
+  if (!env.neutral) add('Home field', C.hfa, 0, 'env');
+  if (env.restH != null && env.restA != null) { const rd = clamp(env.restH - env.restA, -7, 7); add('Rest difference (' + sgn0(env.restH - env.restA) + ' days)', E.rest * rd, 0, 'env');
+    if (E.bye) { if (env.restH >= 13) add('Home team off a bye', E.bye, 0, 'env'); if (env.restA >= 13) add('Away team off a bye', -E.bye, 0, 'env'); }
+    if (E.short) { if (env.restH <= 5) add('Home team on a short week', E.short, 0, 'env'); if (env.restA <= 5) add('Away team on a short week', -E.short, 0, 'env'); } }
+  if (E.tz && env.tzA >= 2) add(`Away team travels ${env.tzA} time zones`, -E.tz * (env.tzA - 1), 0, 'env');
+  if (E.qb && env.qbH) add('Home starting QB change', E.qb, 0, 'personnel'); if (E.qb && env.qbA) add('Away starting QB change', -E.qb, 0, 'personnel');
+  if (!env.dome && env.windMph != null && E.windT && env.windMph > E.windFree) add(`Wind ${Math.round(env.windMph)} mph`, 0, E.windT * (env.windMph - E.windFree), 'weather');
+  if (!env.dome && env.tempF != null && E.cold && env.tempF < 32) add(`Cold (${Math.round(env.tempF)}°F)`, 0, E.cold, 'weather');
+  if (env.dome && E.dome) add('Indoors', 0, E.dome, 'env');
+  // total-shrinkage factor fitted on training seasons: projected totals far from average were too extreme
+  if (C.tk != null && C.tk !== 1) { const t0 = hp + ap, adj = (2 * M.avg + C.tk * (t0 - 2 * M.avg)) - t0; hp += adj / 2; ap += adj / 2; }
+  hp = Math.max(C.minPts, hp); ap = Math.max(C.minPts, ap);
+  const m = hp - ap, t = hp + ap; const nInfo = Math.min(M.nW[h] || 0, M.nW[a] || 0); const unk = (H.known ? 0 : 1) + (A.known ? 0 : 1);
+  const sdM = Math.sqrt((C.sm0 + C.sm1 * Math.abs(m)) ** 2 + (unk ? 36 : 0) + 18 / (1 + nInfo)), sdT = Math.sqrt((C.st0 + C.st1 * t) ** 2 + 12 / (1 + nInfo));
+  const p = Phi(m / sdM);
+  return { hp, ap, m, t, p, sdM, sdT, H, A, fx, nInfo, unk, scen: glsScen(m, t, sdM, sdT) };
+}
+const sgn0 = v => (v > 0 ? '+' : '') + v;
+const glsZ = { p20: -.8416, p30: -.5244, p70: .5244, p80: .8416 };
+// Scenarios straight from the fitted distribution (margin and total treated as independent normals — their correlation is ~0 in both leagues' history)
+function glsScen(m, t, sdM, sdT) { const sc = (mm, tt) => { const h = Math.max(0, (tt + mm) / 2), a = Math.max(0, (tt - mm) / 2); return { h, a, m: h - a, t: h + a }; };
+  return { likely: sc(m, t), conservative: sc(m >= 0 ? m + glsZ.p30 * sdM : m - glsZ.p30 * sdM, t), high: sc(m, t + glsZ.p80 * sdT), low: sc(m, t + glsZ.p20 * sdT),
+    mRange: [m + glsZ.p20 * sdM, m + glsZ.p80 * sdM], tRange: [t + glsZ.p20 * sdT, t + glsZ.p80 * sdT] }; }
+// Confidence is about how WELL we can predict this game (data and spread of outcomes), not who wins.
+function glsConfidence(P) { const s = (P.unk ? 0 : 1) * Math.min(1, P.nInfo / 6) * (14 / P.sdM); const lab = s >= .95 ? 'High' : s >= .75 ? 'Medium' : 'Low'; return { s, lab, cls: lab === 'High' ? 'good' : lab === 'Medium' ? '' : 'warn' }; }
+
+// ================= SCORE ENGINE — app wiring (NFL + college) =================
+// NFL team time zones (home venue) for travel adjustments
+const NFL_TZ = { ARI: -7, ATL: -5, BAL: -5, BUF: -5, CAR: -5, CHI: -6, CIN: -5, CLE: -5, DAL: -6, DEN: -7, DET: -5, GB: -6, HOU: -6, IND: -5, JAX: -5, KC: -6, LV: -8, LAC: -8, LAR: -8, MIA: -5, MIN: -6, NE: -5, NO: -6, NYG: -5, NYJ: -5, PHI: -5, PIT: -5, SEA: -8, SF: -8, TB: -5, TEN: -6, WSH: -5 };
+const glsMapNfl = gs => gs.filter(g => g.done && g.hs != null && g.as != null && g.home && g.away).map(g => ({ t: Date.parse(g.date), h: g.home, a: g.away, hs: g.hs, as: g.as, neutral: !!g.neutral }));
+// Fit for a rateTeams() call: all loaded NFL seasons (SEASON cache) + the games passed in, but ONLY games before the last finished game of that set (walk-forward safe)
+function glsFitNfl(fin) { const last = fin.length ? Math.max(...fin.map(g => Date.parse(g.date))) : Date.now(); const asOf = last + 12 * 36e5; const seen = new Set(); const all = [];
+  [...Object.values(SEASON).flat(), ...fin].forEach(g => { if (g && g.id && !seen.has(g.id)) { seen.add(g.id); all.push(g); } }); return glsFit(glsMapNfl(all), 'nfl', asOf); }
+// make sure last season is loaded so early-season predictions have a prior (cached for 60 days once complete)
+const GLSP = {}; async function glsEnsurePrev(year) { if (!year || SEASON[year - 1] || GLSP[year]) return GLSP[year]; GLSP[year] = loadSeason(year - 1, null, true).catch(() => null); return GLSP[year]; }
+function glsRestNfl(team, date, games) { const t0 = Date.parse(date); let last = null; games.forEach(g => { if ((g.home === team || g.away === team) && g.date && Date.parse(g.date) < t0 - 36e5 && (!last || Date.parse(g.date) > last)) last = Date.parse(g.date); }); return last ? Math.round((t0 - last) / 864e5) : null; }
+function glsEnvNfl(g, games, x = {}) {
+  const restH = x.restH ?? glsRestNfl(g.home, g.date, games), restA = x.restA ?? glsRestNfl(g.away, g.date, games);
+  return { neutral: !!g.neutral, restH: restH != null && restH < 30 ? restH : null, restA: restA != null && restA < 30 ? restA : null, tzA: g.neutral ? 0 : Math.abs((NFL_TZ[g.away] ?? -5) - (NFL_TZ[g.home] ?? -5)),
+    dome: g.indoor === true || x.dome === true, windMph: x.windMph ?? null, tempF: x.tempF ?? null, qbH: !!x.qbH, qbA: !!x.qbA };
+}
+// play-by-play simulation calibrated to the engine's expected points (pass/run efficiency scaled together; style is kept)
+async function glsCalibrate(cfg, th, ta) { const mult = { h: 1, a: 1 };
+  for (let it = 0; it < 4; it++) { const r = await runSim(cfg, 1500, 211 + it); let H = 0, A = 0; for (let i = 0; i < r.n; i++) { H += r.home.pts[i]; A += r.away.pts[i]; } H /= r.n; A /= r.n; if (Math.abs(H - th) < .6 && Math.abs(A - ta) < .6) break;
+    [['h', cfg.home, th, H], ['a', cfg.away, ta, A]].forEach(([s, p, t, m]) => { const f = clamp(Math.pow(Math.max(t, 3) / Math.max(m, 3), .85), .75, 1.33); const tot = clamp(mult[s] * f, .5, 2); const ff = tot / mult[s]; p.ypComp *= ff; p.ypc *= ff; mult[s] = tot; }); }
+  return mult; }
+const glsApplyMult = (cfg, mult) => { cfg.home.ypComp *= mult.h; cfg.home.ypc *= mult.h; cfg.away.ypComp *= mult.a; cfg.away.ypc *= mult.a; };
+// ---------- shared projection card (both leagues) ----------
+// P = glsPredict() result (optionally with .delta from simulated injuries); H/A = {abbr, short, color}; o = {lg, line, total, notes:[], uncert:[], poss}
+function glsCard(P, H, A, o = {}) {
+  const S = P.scen, C = glsConfidence(P), fav = P.m >= 0 ? H : A, dog = fav === H ? A : H, mAbs = Math.abs(P.m), lg = o.lg || 'nfl';
+  const row = (lab, s, note) => `<tr><td style="text-align:left">${lab}</td><td><b>${esc(A.abbr || A.short)} ${Math.round(s.a)} – ${Math.round(s.h)} ${esc(H.abbr || H.short)}</b></td><td class="note">${note}</td></tr>`;
+  const comp = mAbs < (lg === 'cfb' ? 7 : 4) ? 'Toss-up — expect a one-score game' : mAbs < (lg === 'cfb' ? 14 : 8) ? 'Competitive, with a clear favorite' : mAbs < (lg === 'cfb' ? 24 : 13) ? 'Moderate favorite' : 'Mismatch — blowout risk';
+  const oe = x => sgn(x), mv = (lab, v) => `<li>${lab}</li>`;
+  const fxTop = [...P.fx].sort((x, y) => Math.abs(y.dm) + Math.abs(y.dt) - Math.abs(x.dm) - Math.abs(x.dt));
+  const rated = [`${esc(H.short)} offense ${oe(P.H.o)} vs ${esc(A.short)} defense ${oe(P.A.d)} → ${esc(H.short)} expected ${f1(P.hp, 1)}`, `${esc(A.short)} offense ${oe(P.A.o)} vs ${esc(H.short)} defense ${oe(P.H.d)} → ${esc(A.short)} expected ${f1(P.ap, 1)}`];
+  const unc = [...(o.uncert || [])]; if (P.unk) unc.push('One team has no rated games — leaning heavily on league averages.'); if (P.nInfo < 4) unc.push('Few recent games to rate these teams.'); if (lg === 'cfb') unc.push('Opt-outs, transfers and injuries in college are rarely reported and aren’t modeled.');
+  return `<div class="card glsc">
+   <div class="row" style="justify-content:space-between"><b>Score projection ${tag('model')}</b><span class="avc ${C.cls}" title="How predictable this game is — not who wins">Confidence: ${C.lab}</span></div>
+   <div class="glsHead"><div><span class="note">${esc(A.short)}</span><b>${Math.round(P.ap)}</b><span class="note">${pc(1 - P.p, 0)} win</span></div><div class="note" style="align-self:center">${o.neutral ? 'vs' : '@'}</div><div><span class="note">${esc(H.short)}</span><b>${Math.round(P.hp)}</b><span class="note">${pc(P.p, 0)} win</span></div></div>
+   <div class="kpis k3"><div class="kpi"><span>Margin</span><b>${esc(fav.abbr || fav.short)} by ${f1(mAbs, 1)}</b></div><div class="kpi"><span>Total</span><b>${f1(P.t, 1)}</b></div><div class="kpi"><span>Margin range</span><b>${(S.mRange[0] >= 0 ? esc(H.abbr || H.short) + ' +' + f1(S.mRange[0], 0) : esc(A.abbr || A.short) + ' +' + f1(-S.mRange[0], 0))} … ${(S.mRange[1] >= 0 ? esc(H.abbr || H.short) + ' +' + f1(S.mRange[1], 0) : esc(A.abbr || A.short) + ' +' + f1(-S.mRange[1], 0))}</b></div></div>
+   ${(() => { const big = 17, one = 8; const pB = Phi((-big - P.m) / P.sdM) + 1 - Phi((big - P.m) / P.sdM), pC = Phi((one - P.m) / P.sdM) - Phi((-one - P.m) / P.sdM);
+     return `<div class="kpis k3"><div class="kpi"><span>Upset chance</span><b>${pc(Math.min(P.p, 1 - P.p), 0)}</b></div><div class="kpi"><span>One-score game</span><b>${pc(pC, 0)}</b></div><div class="kpi"><span>Blowout (17+)</span><b>${pc(pB, 0)}</b></div></div>`; })()}
+   ${o.qs && o.qs.h && o.qs.a ? (() => { const sc = (q, tot) => { const s = q.reduce((x, y) => x + y, 0) || 1; return q.map(v => v * tot / s); }; const qh = sc(o.qs.h, P.hp), qa = sc(o.qs.a, P.ap); const hasOT = qh[4] + qa[4] >= .3;
+     return `<div class="scroll"><table><thead><tr><th style="text-align:left">Quarter</th><th>Q1</th><th>Q2</th><th>Q3</th><th>Q4</th>${hasOT ? '<th>OT</th>' : ''}</tr></thead><tbody><tr><td style="text-align:left">${esc(A.abbr || A.short)}</td>${qa.slice(0, hasOT ? 5 : 4).map(v => `<td>${f1(v, 1)}</td>`).join('')}</tr><tr><td style="text-align:left">${esc(H.abbr || H.short)}</td>${qh.slice(0, hasOT ? 5 : 4).map(v => `<td>${f1(v, 1)}</td>`).join('')}</tr></tbody></table></div><p class="note">Quarter split from the play-by-play simulation (game-script effects: leading teams run the clock, trailing teams throw), scaled to the projected score.</p>`; })() : ''}
+   ${o.to ? `<p class="note">Expected turnovers: ${esc(A.abbr || A.short)} ${f1(o.to.a, 1)}, ${esc(H.abbr || H.short)} ${f1(o.to.h, 1)} → turnover margin ${o.to.a - o.to.h >= 0 ? esc(H.abbr || H.short) + ' +' + f1(o.to.a - o.to.h, 1) : esc(A.abbr || A.short) + ' +' + f1(o.to.h - o.to.a, 1)} (simulated)${o.yds ? ` · projected yards: ${esc(A.abbr || A.short)} ${Math.round(o.yds.a.py)} pass / ${Math.round(o.yds.a.ry)} rush, ${esc(H.abbr || H.short)} ${Math.round(o.yds.h.py)} pass / ${Math.round(o.yds.h.ry)} rush` : ''}.</p>` : ''}
+   <p class="note">${esc(comp)}. Middle 60% of outcomes: margin above, total ${f1(S.tRange[0], 0)}–${f1(S.tRange[1], 0)}.${o.line != null ? ` Market: ${o.line === 0 ? 'pick’em' : (o.line < 0 ? esc(H.abbr) + ' ' + o.line : esc(A.abbr) + ' ' + (-o.line))}${o.total != null ? ', total ' + o.total : ''}.` : ''}</p>
+   <div class="scroll"><table><thead><tr><th style="text-align:left">Scenario</th><th>Score</th><th></th></tr></thead><tbody>
+    ${row('Most likely', S.likely, 'expected points')}${row('Conservative', S.conservative, `${esc(fav.short)} wins by less (30th pct)`)}${row('High-scoring', S.high, 'total at 80th pct')}${row('Low-scoring', S.low, 'total at 20th pct')}</tbody></table></div>
+   <h3>Why</h3><ul class="why">${rated.map(x => `<li>${x}</li>`).join('')}${fxTop.slice(0, 6).map(x => `<li>${esc(x.lab)}: ${x.dm ? (x.dm > 0 ? esc(H.short) : esc(A.short)) + ' ' + sgn(Math.abs(x.dm)) + ' margin' : ''}${x.dm && x.dt ? ', ' : ''}${x.dt ? sgn(x.dt) + ' total' : ''}</li>`).join('')}${(o.notes || []).map(n => `<li>${n}</li>`).join('')}</ul>
+   ${o.poss ? `<p class="note">Pace: about ${f1(o.poss, 1)} possessions each → ${esc(H.short)} ${f1(P.hp / o.poss, 2)} and ${esc(A.short)} ${f1(P.ap / o.poss, 2)} points per possession.</p>` : ''}
+   <h3>Biggest uncertainties</h3><ul class="why">${[`Football outcomes vary ±${f1(P.sdM, 0)} points around any projection — that’s why a ${pc(Math.max(P.p, 1 - P.p), 0)} favorite still loses ${pc(Math.min(P.p, 1 - P.p), 0)} of the time.`, ...unc].map(x => `<li>${x}</li>`).join('')}</ul>
+   <p class="note">Offense/defense ratings are opponent-adjusted points vs ${lg === 'cfb' ? 'an average FBS team' : 'league average'} (negative defense = allows fewer). Tested on ${lg === 'cfb' ? '4,466 college games (2021–2025)' : '1,635 NFL games (2021–2026)'} it never saw while being fitted — see Model record.</p></div>`;
+}
+// confidence label inside compact lists
+const glsConfChip = P => { const c = glsConfidence(P); return `<span class="avc ${c.cls}">${c.lab} confidence</span>`; };
+// NFL possessions per game from nflverse drive data (current season), when available
+function glsPossNfl(M) { try { const T = NV.teams?.teams; if (!T) return null; const g = t => { const x = T[t]; const n = x && (Array.isArray(x.wk) ? x.wk.length : x.wk); return x && x.drives && n ? x.drives / n : null; }; const a = g(M.home), b = g(M.away); return a && b ? (a + b) / 2 : null; } catch (e) { return null; } }
+
+// Out-of-sample backtest results (computed offline on nflverse 2021–2026 NFL and 2021–2025 college results; no parameter was fitted on these seasons)
+const GLS_BT = {"nfl": {"GL score engine (new)": {"n": 1635, "maeM": 10.0899, "rmseM": 12.9717, "maeT": 10.6429, "rmseT": 13.419, "maePts": 7.4569, "win": 0.6387, "brier": 0.222, "biasT": 0.2007, "spreadPred": 4.5064, "spreadAct": 11.0832}, "Old app rating model": {"n": 1635, "maeM": 10.4724, "rmseM": 13.3335, "maeT": 11.0739, "rmseT": 13.9853, "maePts": 7.7298, "win": 0.6117, "brier": 0.2307, "biasT": -0.1766, "spreadPred": 5.0856, "spreadAct": 11.0832}, "Naive (home edge + avg)": {"n": 1635, "maeM": 10.9782, "rmseM": 14.1215, "maeT": 10.992, "rmseT": 13.8431, "maePts": 7.9033, "win": 0.5417, "brier": 0.2487, "biasT": 0.4245, "spreadPred": 1.8308, "spreadAct": 11.0832}, "Betting market (closing)": {"n": 1635, "maeM": 9.7046, "rmseM": 12.5608, "maeT": 10.3382, "rmseT": 13.1283, "maePts": 7.2561, "win": 0.6669, "brier": 0.2116, "biasT": -0.6477, "spreadPred": 5.2385, "spreadAct": 11.0832}}, "cfb": {"GL score engine (new)": {"n": 4466, "maeM": 12.9653, "rmseM": 16.2641, "maeT": 12.8532, "rmseT": 16.1762, "maePts": 9.1566, "win": 0.7405, "brier": 0.1682, "biasT": 0.5551, "spreadPred": 13.1815, "spreadAct": 18.3112}, "Old app rating model": {"n": 4466, "maeM": 15.9639, "rmseM": 20.5153, "maeT": 13.3288, "rmseT": 16.798, "maePts": 10.5778, "win": 0.6975, "brier": 0.1974, "biasT": -0.4782, "spreadPred": 7.9013, "spreadAct": 18.3112}, "Naive (home edge + avg)": {"n": 4466, "maeM": 17.4294, "rmseM": 22.0936, "maeT": 13.4372, "rmseT": 16.8759, "maePts": 11.2632, "win": 0.631, "brier": 0.233, "biasT": 0.7566, "spreadPred": 7.1081, "spreadAct": 18.3112}}};
+function glsBacktestCard(lg) { const B = GLS_BT[lg]; if (!B) return ''; const rows = Object.entries(B);
+  return `<div class="card"><b>Validated accuracy ${tag('hist')}</b><p class="note">Chronological backtest on ${lg === 'nfl' ? 'every NFL game 2021–2026 (through week 15)' : 'every game involving an FBS team 2021–2025'}: each game was predicted using only games played before it, with settings fitted on earlier seasons (${lg === 'nfl' ? '2010–2017' : '2016–2019'}).</p>
+   <div class="scroll"><table><thead><tr><th style="text-align:left">Model</th><th>Winners</th><th>Margin MAE</th><th>Margin RMSE</th><th>Total MAE</th><th>Team pts MAE</th><th>Brier</th></tr></thead><tbody>${rows.map(([n, x]) => `<tr${/new/.test(n) ? ' class="on"' : ''}><td style="text-align:left">${esc(n.replace('GL score engine (new)', 'Score engine (current)').replace('Old app rating model', 'Previous app model').replace('Naive (home edge + avg)', 'Naive baseline'))}</td><td>${pc(x.win, 1)}</td><td>${f1(x.maeM, 2)}</td><td>${f1(x.rmseM, 2)}</td><td>${f1(x.maeT, 2)}</td><td>${f1(x.maePts, 2)}</td><td>${f1(x.brier, 4)}</td></tr>`).join('')}</tbody></table></div>
+   <p class="note">${x0(lg)}</p></div>`; }
+function x0(lg) { return lg === 'nfl' ? 'Lower is better except Winners. The closing betting line is the toughest benchmark in sports prediction — the engine gets within about 0.4 points of its margin error while using only scores, schedule, rest, travel, QB changes and weather. Known bias: about +1.5 points too confident in favorites in weeks 1–3.' : 'Lower is better except Winners. Win probabilities are well calibrated (games called at 75% were won 76% of the time). Known bias: projected totals above 62 run about 2 points high.'; }
+// NFL Model Record: validated backtest summary on top of the existing live walk-forward view
+{ const _mv = VIEWS.model; VIEWS.model = async m => { await _mv(m); if (location.hash.split('-')[0] === '#model' && !m.querySelector('.glsbt')) m.insertAdjacentHTML('afterbegin', `<div class="glsbt">${glsBacktestCard('nfl')}</div>`); }; }
+
 // ================= GRIDIRON LAB — COLLEGE FOOTBALL LEAGUE (ESPN college-football feeds through the same relay) =================
 // Everything college lives in this namespace: separate caches ("cfb:" keys), separate team objects keyed by ESPN college team id,
 // separate pick'em storage ("cfbpk:" keys). Shared pieces reused from the NFL core: getJSON/cached (network + cache), GLsimulate/runSim/summarize
@@ -2649,35 +2800,34 @@ async function cfbGame(eid, live) {
 }
 
 // ---------- schedule-adjusted ratings (ridge SRS + offense/defense points), keyed by ESPN team id ----------
-function cfbRate(games) {
-  const fin = games.filter(g => g.done && g.hs != null && g.as != null && g.h.id && g.a.id);
-  const ids = [...new Set(fin.flatMap(g => [g.h.id, g.a.id]))]; const fbs = CFB.fbs.size > 60 ? CFB.fbs : null;
-  // Prior: FBS teams start at average; non-FBS opponents start well below (ESTIMATED assumption; matters only for their few games).
-  const P = id => !fbs || fbs.has(id) ? { r: 0, o: 0, d: 0 } : { r: -20, o: -10, d: 10 };
-  const r = {}, o = {}, d = {}, n = {}, k = 2.5, H = CFB.HFA;
-  ids.forEach(t => { const p = P(t); r[t] = p.r; o[t] = p.o; d[t] = p.d; });
-  const avg = fin.length ? sum(fin.map(g => g.hs + g.as)) / (2 * fin.length) : CFB_LG.ppg;
-  const by = {}; ids.forEach(t => by[t] = []);
-  fin.forEach(g => { const hf = g.neutral ? 0 : H / 2; const m = clamp(g.hs - g.as, -35, 35);
-    by[g.h.id].push({ opp: g.a.id, m: m - 2 * hf, pf: g.hs - hf, pa: g.as + hf }); by[g.a.id].push({ opp: g.h.id, m: -m + 2 * hf, pf: g.as + hf, pa: g.hs - hf }); });
-  for (let it = 0; it < 80; it++) ids.forEach(t => { const L = by[t], c = L.length, p = P(t);
-    r[t] = (sum(L.map(x => x.m + r[x.opp])) + k * p.r) / (c + k);
-    o[t] = (sum(L.map(x => x.pf - avg + d[x.opp])) + k * p.o) / (c + k);
-    d[t] = (sum(L.map(x => x.pa - avg - o[x.opp])) + k * p.d) / (c + k); });
-  const base = ids.filter(t => !fbs || fbs.has(t)); const mr = mean(base.map(t => r[t])) || 0; ids.forEach(t => { r[t] -= mr; n[t] = by[t].length; });
-  return { r, o, d, n, avg, games: fin.length };
+function cfbRate(games, asOfIn) {
+  // GL score engine (college calibration). Uses last season too (CFB.prevGames) — only games before asOf, so walk-forward stays honest.
+  const fbs = CFB.fbs.size > 60 ? CFB.fbs : null; const seen = new Set(); const fin = [];
+  [...(CFB.prevGames || []), ...games].forEach(g => { if (g && g.done && g.hs != null && g.as != null && g.h?.id && g.a?.id && isFinite(Date.parse(g.date)) && !seen.has(g.id)) { seen.add(g.id); fin.push(g); } }); // undated rows are skipped, never guessed
+  const cur = games.filter(g => g.done && g.hs != null && g.as != null && isFinite(Date.parse(g.date))); const asOf = asOfIn || (cur.length ? Math.max(...cur.map(g => Date.parse(g.date))) + 12 * 36e5 : Date.now());
+  const map = fin.map(g => ({ t: Date.parse(g.date), h: g.h.id, a: g.a.id, hs: g.hs, as: g.as, neutral: !!g.neutral, nonH: fbs ? !fbs.has(g.h.id) : false, nonA: fbs ? !fbs.has(g.a.id) : false }));
+  const gm = glsFit(map, 'cfb', asOf); const r = {}, o = {}, d = {}, n = {}, last = {};
+  Object.keys(gm.o).forEach(t => { o[t] = gm.o[t]; d[t] = gm.d[t]; r[t] = o[t] - d[t]; n[t] = 0; });
+  cur.forEach(g => { const t = Date.parse(g.date); if (t >= asOf) return; n[g.h.id] = (n[g.h.id] || 0) + 1; n[g.a.id] = (n[g.a.id] || 0) + 1; });
+  fin.forEach(g => { const t = Date.parse(g.date); if (t >= asOf) return; [g.h.id, g.a.id].forEach(id => { if (!last[id] || t > last[id]) last[id] = t; }); });
+  return { r, o, d, n, avg: gm.avg, games: cur.filter(g => Date.parse(g.date) < asOf).length, gm, last };
 }
-const cfbPred = (R, h, a, neutral) => { const sp = (R.r[h] || 0) - (R.r[a] || 0) + (neutral ? 0 : CFB.HFA); return { spread: sp, p: Phi(sp / CFB.MSD), hp: R.avg + (R.o[h] || 0) + (R.d[a] || 0) + (neutral ? 0 : CFB.HFA / 2), ap: R.avg + (R.o[a] || 0) + (R.d[h] || 0) - (neutral ? 0 : CFB.HFA / 2) }; };
+function cfbPred(R, h, a, neutral, date) {
+  const fbs = CFB.fbs.size > 60 ? CFB.fbs : null; const t = date ? Date.parse(date) : null; const rest = id => t && R.last?.[id] ? (t - R.last[id]) / 864e5 : null;
+  const rh = rest(h), ra = rest(a); const P = glsPredict(R.gm, h, a, { neutral, restH: rh != null && rh < 40 ? rh : null, restA: ra != null && ra < 40 ? ra : null, nonH: fbs ? !fbs.has(h) : false, nonA: fbs ? !fbs.has(a) : false });
+  return { spread: P.m, p: P.p, hp: P.hp, ap: P.ap, P };
+}
 const cfbConf = p => { const x = Math.max(p, 1 - p); return x >= .8 ? ['High', 'good'] : x >= .65 ? ['Medium', ''] : ['Toss-up', 'warn']; };
 async function cfbRatings(onProg) {
   const cur = await cfbCurrent(); await cfbTeams().catch(() => {});
   if (CFB.R && CFB.RY === cur.year && Date.now() - CFB.R.t < 10 * 6e4) return CFB.R;
-  const games = await cfbSeason(cur.year, cur, onProg); const R = cfbRate(games); R.t = Date.now(); R.errs = games.errs; R.season = games; CFB.R = R; CFB.RY = cur.year; return R;
+  if (!CFB.prevGames) CFB.prevGames = await cfbSeason(cur.year - 1, cur, p => onProg && onProg(p * .4)).catch(() => []);
+  const games = await cfbSeason(cur.year, cur, p => onProg && onProg(.4 + p * .6)); const R = cfbRate(games); R.t = Date.now(); R.errs = games.errs; R.season = games; CFB.R = R; CFB.RY = cur.year; return R;
 }
 const cfbFBSids = R => Object.keys(R.r).filter(id => CFB.fbs.size < 60 || CFB.fbs.has(id));
 // Plain-language reasons behind a prediction — every number shown is either a real stat or a labeled model value.
-function cfbExplain(R, h, a, neutral, sh, sa) {
-  const p = cfbPred(R, h.id, a.id, neutral), fav = p.spread >= 0 ? h : a, dog = fav === h ? a : h, out = [];
+function cfbExplain(R, h, a, neutral, sh, sa, date) {
+  const p = cfbPred(R, h.id, a.id, neutral, date), fav = p.spread >= 0 ? h : a, dog = fav === h ? a : h, out = [];
   const gap = (R.r[fav.id] || 0) - (R.r[dog.id] || 0);
   out.push(`${fav.short} rates ${f1(Math.abs(gap))} pts better on a neutral field after adjusting for schedule ${tag('model')}.`);
   out.push(neutral ? 'Neutral site — no home-field points.' : `${h.short} gets ${CFB.HFA} pts for home field.`);
@@ -2775,7 +2925,7 @@ CVIEWS.home = async m => {
   cfbBind(m, evs); cfbBindTeams(m);
   m.querySelectorAll('[data-csim]').forEach(b => b.onclick = () => { const g = evs.find(x => x.id === b.dataset.csim); LS.set('cfb:simsel', { ev: g.id, h: cfbSel(g.h), a: cfbSel(g.a), neutral: g.neutral, line: g.line, total: g.total, name: g.note }); location.hash = 'cfb-sim'; });
   try { const R = await cfbRatings(p => prog(p)); if (!location.hash.startsWith('#cfb-home') && location.hash !== '#cfb') return;
-    pre.forEach(g => { const el = m.querySelector(`[data-cml="${g.id}"]`); if (!el || R.r[g.h.id] == null || R.r[g.a.id] == null) return; const p = cfbPred(R, g.h.id, g.a.id, g.neutral); el.textContent = `· Model ${p.spread >= 0 ? cfbAb(g.h) + ' −' + f1(p.spread) : cfbAb(g.a) + ' −' + f1(-p.spread)} (${pc(Math.max(p.p, 1 - p.p), 0)})`; });
+    pre.forEach(g => { const el = m.querySelector(`[data-cml="${g.id}"]`); if (!el || R.r[g.h.id] == null || R.r[g.a.id] == null) return; const p = cfbPred(R, g.h.id, g.a.id, g.neutral, g.date); el.textContent = `· Model ${p.spread >= 0 ? cfbAb(g.h) + ' −' + f1(p.spread) : cfbAb(g.a) + ' −' + f1(-p.spread)} (${pc(Math.max(p.p, 1 - p.p), 0)})`; });
     const gaps = pre.filter(g => g.line != null && R.r[g.h.id] != null && R.r[g.a.id] != null).map(g => { const p = cfbPred(R, g.h.id, g.a.id, g.neutral); return { g, p, d: p.spread - (-g.line) }; }).sort((x, y) => Math.abs(y.d) - Math.abs(x.d)).slice(0, 4);
     const top = cfbFBSids(R).sort((x, y) => R.r[y] - R.r[x]).slice(0, 8);
     $('chModel').innerHTML = `<h3 style="margin-top:0">Biggest model-vs-market gaps</h3>${gaps.length ? gaps.map(x => `<div class="game"><div>${esc(x.g.a.short)} ${x.g.neutral ? 'vs' : '@'} ${esc(x.g.h.short)}<div class="note">Market ${cfbLineTxt(x.g)} · Model ${x.p.spread >= 0 ? esc(cfbAb(x.g.h)) + ' −' + f1(x.p.spread) : esc(cfbAb(x.g.a)) + ' −' + f1(-x.p.spread)}</div></div><b class="${Math.abs(x.d) >= 4 ? 'warn' : ''}">${f1(Math.abs(x.d))} pts</b></div>`).join('') : '<p class="mut">No market lines posted for remaining games.</p>'}
@@ -2845,9 +2995,8 @@ async function cfbGameSheet(g) {
        ${AD && HD ? cmpRow('Yards / play allowed', AD.ypp, HD.ypp, v => f1(v, 2), 0, cA, cH) + cmpRow('Points allowed / game', AD.ppg, HD.ppg, f1, 0, cA, cH) : ''}
        <p class="note">ESPN season totals ${tag('live')} — not adjusted for schedule; compare with the prediction above, which is.</p>`;
       if ($('cgPred')) cfbRatings().then(R => { if (!$('cgPred')) return; if (R.r[g.h.id] == null || R.r[g.a.id] == null) { $('cgPred').innerHTML = '<p class="mut">Not enough completed games to rate both teams.</p>'; return; }
-        const X = cfbExplain(R, g.h, g.a, g.neutral, sh, sa), p = X.p, [cl, cc] = cfbConf(p.p);
-        $('cgPred').innerHTML = `<div class="kpis"><div class="kpi"><span>Pick</span><b>${cfbLogo(X.fav)}${esc(X.fav.short)}</b></div><div class="kpi"><span>Win probability</span><b>${pc(Math.max(p.p, 1 - p.p), 0)}</b></div><div class="kpi"><span>Projected score</span><b>${esc(cfbAb(g.a))} ${f1(p.ap, 0)} – ${esc(cfbAb(g.h))} ${f1(p.hp, 0)}</b></div><div class="kpi"><span>Confidence</span><b class="${cc}">${cl}</b></div></div>
-         <h3>Why</h3><ul class="why">${X.lines.map(l => `<li>${l}</li>`).join('')}</ul>${g.line != null ? `<p class="note">Market: ${cfbLineTxt(g)} — model ${p.spread >= 0 ? esc(cfbAb(g.h)) + ' −' + f1(p.spread) : esc(cfbAb(g.a)) + ' −' + f1(-p.spread)}.</p>` : ''}${d.pred?.h != null ? `<p class="note">ESPN FPI for comparison: ${esc(g.h.short)} ${f1(d.pred.h)}%.</p>` : ''}`;
+        const X = cfbExplain(R, g.h, g.a, g.neutral, sh, sa, g.date), p = X.p;
+        $('cgPred').outerHTML = glsCard(p.P, { abbr: cfbAb(g.h), short: g.h.short }, { abbr: cfbAb(g.a), short: g.a.short }, { lg: 'cfb', line: g.line, total: g.total, neutral: g.neutral, notes: X.lines.slice(3).map(String), uncert: [/bowl|playoff|cfp/i.test(g.note) ? 'Bowl/playoff game: opt-outs and coaching changes are common and not modeled.' : ''].filter(Boolean) }) + (d.pred?.h != null ? `<p class="note">ESPN FPI for comparison: ${esc(g.h.short)} ${f1(d.pred.h)}%.</p>` : '');
       }).catch(e => { if ($('cgPred')) $('cgPred').innerHTML = errBox(e, 'season results'); });
     }).catch(e => { if (still()) $('cgCmp').innerHTML = errBox(e, 'team stats'); if ($('cgPred')) $('cgPred').innerHTML = '<p class="mut">Needs team stats.</p>'; });
     Promise.all([cfbSchedule(g.h.id, cur.year), cfbSchedule(g.a.id, cur.year)]).then(([shs, sas]) => { if (!still()) return; const H = cfbSplits(shs.filter(x => x.id !== g.id), g.h.id), A = cfbSplits(sas.filter(x => x.id !== g.id), g.a.id);
@@ -2915,7 +3064,7 @@ async function cfbRunSim(M, n) {
 }
 function cfbRenderSim() {
   const el = $('cfbSimOut'); if (!el || !CFB.sim) return; const { M, S, P, n } = CFB.sim; const H = M.h, A = M.a; const ph = cfbTieP(S);
-  const cH = hex(H.color), cA = hex(A.color); const sp = S.h.pts - S.a.pts; const fav = sp >= 0 ? H : A; const [cl, cc] = cfbConf(ph);
+  const cH = hex(H.color), cA = hex(A.color); const sp = S.h.pts - S.a.pts; const fav = sp >= 0 ? H : A; const CF = P.rp?.P ? glsConfidence(P.rp.P) : null; const [cl, cc] = CF ? [CF.lab, CF.cls] : ['—', ''];
   const mkt = M.line != null ? Phi(-M.line / CFB.MSD) : null; const share = k => Array.from(S.mar).filter(k).length / S.n;
   el.innerHTML = `<div class="card">${M.name ? `<div class="note" style="color:var(--warn);font-weight:700">${esc(M.name)}</div>` : ''}<div class="row" style="justify-content:space-between;flex-wrap:nowrap"><div style="text-align:center;flex:1">${cfbLogo(A)}<b>${esc(A.short)}</b><div class="big">${f1(S.a.pts)}</div></div>${donut(ph, cA, cH)}<div style="text-align:center;flex:1">${cfbLogo(H)}<b>${esc(H.short)}</b><div class="big">${f1(S.h.pts)}</div></div></div>
    <div class="split" style="margin-top:10px"><div style="width:${(1 - ph) * 100}%;background:${cA};color:#fff">${esc(cfbAb(A))} ${pc(1 - ph, 1)}</div><div style="flex:1;justify-content:flex-end;background:${cH};color:#fff">${esc(cfbAb(H))} ${pc(ph, 1)}</div></div>
@@ -2925,6 +3074,7 @@ function cfbRenderSim() {
     <div class="kpi"><span>Overtime</span><b>${pc(S.ot)}</b></div><div class="kpi"><span>One-score game (≤8)</span><b>${pc(share(x => Math.abs(x) <= 8))}</b></div><div class="kpi"><span>Blowout (17+)</span><b>${pc(share(x => Math.abs(x) >= 17))}</b></div></div>
    ${mkt != null ? `<p class="note">Market-implied ${esc(H.short)} win chance ≈ ${pc(mkt, 0)} vs sim ${pc(ph, 0)} (${sgn((ph - mkt) * 100, 0)} pts).</p>` : ''}
    ${P.ex ? `<h3>Why the model leans ${esc(P.ex.fav.short)}</h3><ul class="why">${P.ex.lines.map(l => `<li>${l}</li>`).join('')}</ul>` : ''}
+   ${P.rp?.P ? glsCard(Object.assign({}, P.rp.P, { p: ph, hp: S.h.pts, ap: S.a.pts, m: S.h.pts - S.a.pts, t: S.h.pts + S.a.pts, scen: glsScen(S.h.pts - S.a.pts, S.h.pts + S.a.pts, P.rp.P.sdM, P.rp.P.sdT) }), { abbr: cfbAb(H), short: H.short }, { abbr: cfbAb(A), short: A.short }, { lg: 'cfb', line: M.line, total: M.total, neutral: M.neutral, qs: { h: S.h.qs, a: S.a.qs }, to: { h: S.h.int + S.h.fum, a: S.a.int + S.a.fum }, yds: { h: S.h, a: S.a } }) : ''}
    <h3>Margin (${esc(H.short)} minus ${esc(A.short)})</h3>${hist(S.mar, { lo: -45, hi: 45, bin: 3, mark: M.line != null ? -M.line : 0, colorFn: v => v >= 0 ? cH : cA, label: 'Margin distribution' })}
    <h3>Total points</h3>${hist(S.tot, { bin: 3, mark: M.total ?? null, label: 'Total points distribution' })}
    <p class="note">Middle 80% of totals: ${f1(S.totQ[0], 0)}–${f1(S.totQ[3], 0)}${M.total != null ? ` · Over ${M.total}: ${pc(Array.from(S.tot).filter(x => x > M.total).length / S.n, 0)}` : ''}</p>
@@ -2941,11 +3091,12 @@ CVIEWS.predict = async m => {
   const R = await cfbRatings(p => prog(p)); if (!$('cpOut')) return;
   const games = cur.events.filter(g => !g.done && (all || cfbEligible(g)) && R.r[g.h.id] != null && R.r[g.a.id] != null).sort((x, y) => new Date(x.date) - new Date(y.date));
   const miss = cur.events.filter(g => !g.done && (all || cfbEligible(g))).length - games.length;
-  $('cpOut').innerHTML = games.length ? games.map(g => { const X = cfbExplain(R, g.h, g.a, g.neutral), p = X.p, [cl, cc] = cfbConf(p.p);
-    return `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><span data-cg="${esc(g.id)}" style="cursor:pointer">${cfbLogo(g.a)}${cfbRk(g.ar)}<b>${esc(g.a.short)}</b> <span class="note">${g.neutral ? 'vs' : '@'}</span> ${cfbLogo(g.h)}${cfbRk(g.hr)}<b>${esc(g.h.short)}</b></span><span class="badge ${cc}">${cl}</span></div>${g.note ? `<div class="note" style="color:var(--warn)">${esc(g.note)}</div>` : ''}
+  $('cpOut').innerHTML = games.length ? games.map(g => { const X = cfbExplain(R, g.h, g.a, g.neutral, null, null, g.date), p = X.p, S = p.P.scen;
+    return `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><span data-cg="${esc(g.id)}" style="cursor:pointer">${cfbLogo(g.a)}${cfbRk(g.ar)}<b>${esc(g.a.short)}</b> <span class="note">${g.neutral ? 'vs' : '@'}</span> ${cfbLogo(g.h)}${cfbRk(g.hr)}<b>${esc(g.h.short)}</b></span>${glsConfChip(p.P)}</div>${g.note ? `<div class="note" style="color:var(--warn)">${esc(g.note)}</div>` : ''}
      <div class="kpis k3" style="margin-top:8px"><div class="kpi"><span>Pick</span><b>${esc(X.fav.short)} ${pc(Math.max(p.p, 1 - p.p), 0)}</b></div><div class="kpi"><span>Projected</span><b>${esc(cfbAb(g.a))} ${f1(p.ap, 0)}–${f1(p.hp, 0)} ${esc(cfbAb(g.h))}</b></div><div class="kpi"><span>Market</span><b>${g.line != null ? cfbLineTxt(g) : '—'}</b></div></div>
+     <p class="note" style="margin:6px 0 0">Scenarios: high-scoring ${Math.round(S.high.a)}–${Math.round(S.high.h)} · low-scoring ${Math.round(S.low.a)}–${Math.round(S.low.h)} · conservative ${Math.round(S.conservative.a)}–${Math.round(S.conservative.h)} · total range ${f1(S.tRange[0], 0)}–${f1(S.tRange[1], 0)}</p>
      <details style="margin-top:6px"><summary class="note" style="cursor:pointer">Why</summary><ul class="why">${X.lines.map(l => `<li>${l}</li>`).join('')}</ul></details>
-     <button class="sm" data-csim="${esc(g.id)}" style="margin-top:6px">Full simulation</button></div>`; }).join('') + `<p class="note">Fast predictions from schedule-adjusted ratings ${tag('model')} (${R.games.toLocaleString()} games). The full simulation adds each team’s style and a score distribution.${miss > 0 ? ` ${miss} game(s) skipped — a team has no completed games yet.` : ''}</p>` : `<p class="mut">No remaining ${all ? '' : 'ranked, title or postseason '}games this week.</p>`;
+     <button class="sm" data-csim="${esc(g.id)}" style="margin-top:6px">Full simulation</button></div>`; }).join('') + `<p class="note">Score engine ${tag('model')}: opponent-adjusted offense and defense ratings from ${R.games.toLocaleString()} games this season plus last season (weighted toward recent games). Confidence describes how predictable a game is, not who wins. The full simulation adds each team’s style and a score distribution.${miss > 0 ? ` ${miss} game(s) skipped — a team has no completed games yet.` : ''}</p>` : `<p class="mut">No remaining ${all ? '' : 'ranked, title or postseason '}games this week.</p>`;
   cfbBind(m, cur.events);
   m.querySelectorAll('[data-csim]').forEach(b => b.onclick = () => { const g = cur.events.find(x => x.id === b.dataset.csim); LS.set('cfb:simsel', { ev: g.id, h: cfbSel(g.h), a: cfbSel(g.a), neutral: g.neutral, line: g.line, total: g.total, name: g.note }); location.hash = 'cfb-sim'; });
 };
@@ -2954,8 +3105,8 @@ CVIEWS.predict = async m => {
 function cfbWalk(games) {
   const done = games.filter(g => g.done && g.hs !== g.as); const keys = [...new Set(done.map(g => g.stype * 100 + g.week))].sort((a, b) => a - b); const rows = [];
   keys.forEach(k => { const wk = done.filter(g => g.stype * 100 + g.week === k); const first = Math.min(...wk.map(g => new Date(g.date).getTime()));
-    const prior = games.filter(g => g.done && new Date(g.date).getTime() < first - 6 * 36e5); if (prior.length < 60) return; const R = cfbRate(prior);
-    wk.forEach(g => { if (R.r[g.h.id] == null || R.r[g.a.id] == null || (R.n[g.h.id] || 0) < 2 || (R.n[g.a.id] || 0) < 2) return; const p = cfbPred(R, g.h.id, g.a.id, g.neutral); const hw = g.hs > g.as ? 1 : 0;
+    const prior = games.filter(g => g.done && new Date(g.date).getTime() < first - 6 * 36e5); if (prior.length < 60) return; const R = cfbRate(prior, first - 6 * 36e5);
+    wk.forEach(g => { if (R.r[g.h.id] == null || R.r[g.a.id] == null || (R.n[g.h.id] || 0) < 2 || (R.n[g.a.id] || 0) < 2) return; const p = cfbPred(R, g.h.id, g.a.id, g.neutral, g.date); const hw = g.hs > g.as ? 1 : 0;
       rows.push({ g, k, p: p.p, sp: p.spread, ok: (p.p >= .5 ? 1 : 0) === hw, brier: (p.p - hw) ** 2, err: Math.abs(p.spread - (g.hs - g.as)), ats: g.line != null && g.line !== 0 && (g.hs - g.as) !== -g.line ? ((p.spread > -g.line) === ((g.hs - g.as) > -g.line)) : null }); }); });
   return rows;
 }
@@ -2967,7 +3118,7 @@ CVIEWS.modelrec = async m => {
   const T = agg(rows), fbsOnly = agg(rows.filter(r => CFB.fbs.size < 60 || (CFB.fbs.has(r.g.h.id) && CFB.fbs.has(r.g.a.id))));
   const byK = [...new Set(rows.map(r => r.k))].map(k => [k, agg(rows.filter(r => r.k === k))]);
   const bins = [[.5, .6], [.6, .7], [.7, .8], [.8, .9], [.9, 1.01]].map(([lo, hi]) => { const rs = rows.filter(r => { const c = Math.max(r.p, 1 - r.p); return c >= lo && c < hi; }); return { lo, hi, n: rs.length, exp: rs.length ? mean(rs.map(r => Math.max(r.p, 1 - r.p))) : null, act: rs.length ? rs.filter(r => r.ok).length / rs.length : null }; });
-  m.innerHTML = `<div class="kpis"><div class="kpi"><span>Winners picked</span><b>${T.ok}/${T.n} (${pc(T.pct, 1)})</b></div><div class="kpi"><span>FBS vs FBS only</span><b>${pc(fbsOnly.pct, 1)}</b></div><div class="kpi"><span>Brier score</span><b>${f1(T.brier, 3)}</b></div><div class="kpi"><span>Avg margin miss</span><b>${f1(T.mae)} pts</b></div>${T.atsN ? `<div class="kpi"><span>vs market spread</span><b>${T.atsW}-${T.atsN - T.atsW}</b></div>` : ''}</div>
+  m.innerHTML = glsBacktestCard('cfb') + `<h2>This season (live, walk-forward)</h2><div class="kpis"><div class="kpi"><span>Winners picked</span><b>${T.ok}/${T.n} (${pc(T.pct, 1)})</b></div><div class="kpi"><span>FBS vs FBS only</span><b>${pc(fbsOnly.pct, 1)}</b></div><div class="kpi"><span>Brier score</span><b>${f1(T.brier, 3)}</b></div><div class="kpi"><span>Avg margin miss</span><b>${f1(T.mae)} pts</b></div>${T.atsN ? `<div class="kpi"><span>vs market spread</span><b>${T.atsW}-${T.atsN - T.atsW}</b></div>` : ''}</div>
    <p class="note">Walk-forward test ${tag('model')}: each game was predicted using only results from before its week, so nothing here peeks at the future. Brier score: 0.25 = coin flip, lower is better.${T.atsN ? ' Market comparison uses only games where ESPN kept the closing line on the final scoreboard.' : ' ESPN didn’t keep betting lines on completed games, so a market comparison isn’t available.'}</p>
    <h2>Calibration</h2><div class="card"><div class="scroll"><table><thead><tr><th>Model confidence</th><th>Games</th><th>Expected</th><th>Actual</th></tr></thead><tbody>${bins.filter(b => b.n).map(b => `<tr><td>${Math.round(b.lo * 100)}–${Math.min(100, Math.round(b.hi * 100))}%</td><td>${b.n}</td><td>${pc(b.exp, 0)}</td><td class="${Math.abs(b.act - b.exp) > .08 ? 'warn' : ''}">${pc(b.act, 0)}</td></tr>`).join('')}</tbody></table></div><p class="note">Well calibrated = Expected ≈ Actual.</p></div>
    <h2>By week</h2><div class="card"><div class="scroll"><table><thead><tr><th>Week</th><th>Games</th><th>Correct</th><th>Brier</th></tr></thead><tbody>${byK.map(([k, a]) => `<tr><td>${esc(cfbWeekLabel(cur, Math.floor(k / 100), k % 100))}</td><td>${a.n}</td><td>${pc(a.pct, 0)}</td><td>${f1(a.brier, 3)}</td></tr>`).join('')}</tbody></table></div></div>`;
@@ -3105,12 +3256,13 @@ async function cpkData(onProg) {
   const cur = await cfbCurrent(); await cfbTeams().catch(() => {}); CPK.cur = cur;
   const games = await cfbSeason(cur.year, cur, p => onProg && onProg(p * .9));
   const fresh = await cfbWeek(cur.year, cur.type, cur.week, '80', true).catch(() => null); if (fresh) fresh.forEach(f => { const i = games.findIndex(g => g.id === f.id); if (i >= 0) games[i] = f; else games.push(f); });
+  if (!CFB.prevGames) CFB.prevGames = await cfbSeason(cur.year - 1, cur).catch(() => []);
   CPK.games = games; CPK.year = cur.year; if (CPK.wk == null) CPK.wk = cur.type * 100 + cur.week;
   // model snapshot: locked games keep the prediction made before kickoff; games played before any snapshot use only earlier results
   const Rnow = cfbRate(games); let changed = false; const keys = [...new Set(games.map(cpkKey))].sort((a, b) => a - b);
-  for (const k of keys) { const need = games.filter(g => cpkKey(g) === k && cpkLocked(g) && !CPK.ai[g.id]); if (!need.length) continue; const first = Math.min(...need.map(g => new Date(g.date).getTime())); const R = cfbRate(games.filter(g => g.done && new Date(g.date).getTime() < first - 6 * 36e5));
-    need.forEach(g => { if (R.r[g.h.id] == null && R.r[g.a.id] == null) return; const p = cfbPred(R, g.h.id, g.a.id, g.neutral); CPK.ai[g.id] = { p: p.p, m: 'walk' }; changed = true; }); }
-  games.filter(g => !cpkLocked(g)).forEach(g => { const p = cfbPred(Rnow, g.h.id, g.a.id, g.neutral); CPK.ai[g.id] = { p: p.p, m: 'rating', t: Date.now() }; changed = true; });
+  for (const k of keys) { const need = games.filter(g => cpkKey(g) === k && cpkLocked(g) && !CPK.ai[g.id]); if (!need.length) continue; const first = Math.min(...need.map(g => new Date(g.date).getTime())); const R = cfbRate(games.filter(g => g.done && new Date(g.date).getTime() < first - 6 * 36e5), first - 6 * 36e5);
+    need.forEach(g => { if (R.r[g.h.id] == null && R.r[g.a.id] == null) return; const p = cfbPred(R, g.h.id, g.a.id, g.neutral, g.date); CPK.ai[g.id] = { p: p.p, hs: p.hp, as: p.ap, m: 'walk' }; changed = true; }); }
+  games.filter(g => !cpkLocked(g)).forEach(g => { const p = cfbPred(Rnow, g.h.id, g.a.id, g.neutral, g.date); CPK.ai[g.id] = { p: p.p, hs: p.hp, as: p.ap, m: 'engine', t: Date.now() }; changed = true; });
   if (changed) LS.set('cfbpk:ai', CPK.ai);
   return games;
 }
@@ -3206,7 +3358,8 @@ const CS = { data: null, seasonOf: g => new Date(g.date).getMonth() < 6 ? new Da
 const CS_TYPES = [
   ['all', 'Overall', x => true, x => x.res], ['home', 'Home', x => x.home, x => x.res], ['away', 'Away', x => x.away, x => x.res],
   ['conf', 'Conference', x => x.conf, x => x.res], ['ranked', 'vs ranked opponents', x => !!x.oppRank, x => x.res],
-  ['ats', 'Against the spread', x => true, x => x.ats], ['ou', 'Over/under', x => true, x => x.ou]];
+  ['ats', 'Against the spread', x => true, x => x.ats], ['ou', 'Over/under', x => true, x => x.ou],
+  ['score30', 'Scored 30+ points', x => true, x => x.me >= 30 ? 'W' : 'L', ['30+', 'under 30']], ['def17', 'Held opponent to 17 or fewer', x => true, x => x.op <= 17 ? 'W' : 'L', ['≤17 allowed', '18+ allowed']]];
 async function csLoad(onProg) {
   const cur = await cfbCurrent(); await cfbTeams().catch(() => {});
   if (CS.data && CS.data.year === cur.year && Date.now() - CS.data.t < 5 * 6e4) return CS.data;
@@ -3223,7 +3376,7 @@ function csSummary(games, id) {
   return out;
 }
 const csDate = d => new Date(d).toLocaleDateString([], { month: 'short', day: 'numeric', year: '2-digit' });
-const csBadge = (r, big) => !r ? '<span class="mut">N/A</span>' : r.na ? '<span class="mut" title="No betting line recorded for the latest game">N/A</span>' : r.n === 0 ? `<span class="mut">${r.k === 'P' ? 'Push' : '—'}</span>` : `<span class="stk ${r.k === 'W' || r.k === 'O' ? 'w' : 'l'} ${big ? 'big' : ''}">${r.k === 'O' ? 'Over' : r.k === 'U' ? 'Under' : r.k}${r.n}${r.open ? '+' : ''}</span>`;
+const csBadge = (r, big, words) => r && words && r.n ? `<span class="stk ${r.k === 'W' ? 'w' : 'l'} ${big ? 'big' : ''}">${esc(words[r.k === 'W' ? 0 : 1])} ×${r.n}${r.open ? '+' : ''}</span>` : !r ? '<span class="mut">N/A</span>' : r.na ? '<span class="mut" title="No betting line recorded for the latest game">N/A</span>' : r.n === 0 ? `<span class="mut">${r.k === 'P' ? 'Push' : '—'}</span>` : `<span class="stk ${r.k === 'W' || r.k === 'O' ? 'w' : 'l'} ${big ? 'big' : ''}">${r.k === 'O' ? 'Over' : r.k === 'U' ? 'Under' : r.k}${r.n}${r.open ? '+' : ''}</span>`;
 const csSpan = r => r && r.n ? `${csDate(r.games[0].date)} – ${csDate(r.games[r.games.length - 1].date)}${r.open ? ` · started before ${CS.data?.prevOk ? CS.data.year - 1 : CS.data?.year} season` : ''}` : '';
 const csChip = x => `<span class="wl ${x.res === 'W' ? 'w' : 'l'}" title="${esc(csDate(x.date))} ${x.home ? 'vs' : x.away ? '@' : 'vs'} ${esc(x.opp.short)} ${x.me}-${x.op}${x.post ? ' (postseason)' : ''}">${x.res}</span>`;
 // ----- leaderboard view -----
@@ -3243,7 +3396,7 @@ CVIEWS.streaks = async m => {
      <div class="row" style="margin-top:6px;justify-content:space-between"><div class="seg" style="margin:0;flex:1">${[['all', 'All'], ['W', isBet && f.type === 'ou' ? 'Overs' : 'Winning'], ['L', isBet && f.type === 'ou' ? 'Unders' : 'Losing']].map(([v, l]) => `<button class="${f.dir === v ? 'on' : ''}" data-cd="${v}">${l}</button>`).join('')}</div></div>
      <label class="row note" style="margin-top:8px;flex-wrap:nowrap"><input type="checkbox" id="csP" class="cb" ${f.post ? 'checked' : ''}><span>Include bowls & playoff games (marked P)</span></label>
      <h2>Current ${esc(T[1].toLowerCase())} streaks</h2><div class="card">${shown.length ? shown.map(x => { const t = cfbT(x.id); const sc = x.r.games; const pf = mean(sc.map(g => g.me)), pa = mean(sc.map(g => g.op));
-       return `<div class="game" data-cs="${esc(x.id)}" style="cursor:pointer"><div style="min-width:0">${cfbLogo(t)}<b>${esc(t.short)}</b>${CFB.confOf[x.id] && !f.conf ? ` <span class="note">${esc(CFB.confOf[x.id].replace(/ Conference$/, ''))}</span>` : ''}<div class="note">${csSpan(x.r)}</div><div class="note">${sc.slice(-6).map(g => `${g.home ? 'vs' : g.away ? '@' : 'vs'} ${esc(cfbAb(g.opp))} ${g.me}-${g.op}${g.post ? ' P' : ''}`).join(' · ')}${sc.length > 6 ? ' …' : ''}</div>${!isBet ? `<div class="note">During streak: ${f1(pf)} PPG, ${f1(pa)} allowed (${sgn(pf - pa)})</div>` : ''}</div>${csBadge(x.r, true)}</div>`; }).join('') : '<p class="mut">No current streaks match these filters.</p>'}
+       return `<div class="game" data-cs="${esc(x.id)}" style="cursor:pointer"><div style="min-width:0">${cfbLogo(t)}<b>${esc(t.short)}</b>${CFB.confOf[x.id] && !f.conf ? ` <span class="note">${esc(CFB.confOf[x.id].replace(/ Conference$/, ''))}</span>` : ''}<div class="note">${csSpan(x.r)}</div><div class="note">${sc.slice(-6).map(g => `${g.home ? 'vs' : g.away ? '@' : 'vs'} ${esc(cfbAb(g.opp))} ${g.me}-${g.op}${g.post ? ' P' : ''}`).join(' · ')}${sc.length > 6 ? ' …' : ''}</div>${!isBet ? `<div class="note">During streak: ${f1(pf)} PPG, ${f1(pa)} allowed (${sgn(pf - pa)})</div>` : ''}</div>${csBadge(x.r, true, T[4])}</div>`; }).join('') : '<p class="mut">No current streaks match these filters.</p>'}
       ${rows.length > shown.length ? `<p class="note">Top ${shown.length} of ${rows.length}.</p>` : ''}</div>
      <p class="note">From final scores only ${tag('hist')} — ${D.games.filter(g => g.done).length.toLocaleString()} completed games across ${D.prevOk ? D.year - 1 + ' and ' : ''}${D.year}. “+” = the streak runs back past the first loaded season. ${isBet ? 'Betting streaks count only games where ESPN kept the line on the final scoreboard; a game without a line ends the streak (shown N/A when the latest game has none). Pushes end streaks.' : 'College games can’t end in a tie, so “unbeaten” and “winning” streaks are the same.'}${D.errs ? ` <span class="warn">${D.errs} week(s) failed to load.</span>` : ''} Tap a team for every streak type, last 10 and head-to-head.</p>`;
     const save = () => { LS.set('cs:f', f); draw(); };
@@ -3260,9 +3413,9 @@ async function cfbStreakSheet(id) {
     if (!S.L.length) { $('sheetIn').innerHTML = `<p class="mut">No completed games for ${esc(t.name)} in the loaded seasons.</p><button class="sm" onclick="closeSheet()">Close</button>`; return; }
     const lastRow = (x) => `<div class="game"><div>${csChip(x)} <span class="note">${esc(csDate(x.date))}</span> ${x.home ? 'vs' : x.away ? '@' : 'vs'} ${cfbLogo(x.opp)}${cfbRk(x.oppRank)}${esc(x.opp.short)}${x.post ? ' <span class="tag t-user">Postseason</span>' : ''}${x.conf ? ' <span class="note">conf</span>' : ''}</div><span><b>${x.me}-${x.op}</b>${x.ats ? ` <span class="note">ATS ${x.ats}</span>` : ''}${x.ou ? ` <span class="note">${x.ou === 'O' ? 'Over' : x.ou === 'U' ? 'Under' : 'Push'}</span>` : ''}</span></div>`;
     $('sheetIn').innerHTML = `<div class="row" style="flex-wrap:nowrap;gap:10px">${t.logo ? `<img src="${esc(t.logo)}" alt="" style="width:48px;height:48px;object-fit:contain" onerror="this.remove()">` : ''}<div><h1 style="margin:0">${esc(t.name)}</h1><div class="note">${esc(CFB.confOf[id] || '')}</div></div></div>
-     <h2>Current streaks</h2><div class="card"><div class="scroll"><table><thead><tr><th style="text-align:left">Type</th><th>Now</th><th>Since</th><th>Longest ${D.year}</th></tr></thead><tbody>${CS_TYPES.map(([k]) => { const x = S.types[k]; const lw = x.longest[0], ll = x.longest[1];
-       return `<tr><td style="text-align:left">${esc(x.lab)}${(k === 'ats' || k === 'ou') ? `<div class="note">lines for ${x.lines}/${x.n} games</div>` : ''}</td><td>${csBadge(x.cur)}</td><td class="note">${x.cur && x.cur.n ? esc(csDate(x.cur.games[0].date)) : '—'}</td><td class="note">${k === 'ou' ? `O${lw.n} · U${ll.n}` : `W${lw.n} · L${ll.n}`}</td></tr>`; }).join('')}</tbody></table></div>
-      <p class="note">“Now” = current run, newest game backward. “Longest” = best run inside the ${D.year} season. A team with no games of a type shows N/A.</p></div>
+     <h2>Current streaks</h2><div class="card"><div class="scroll"><table><thead><tr><th style="text-align:left">Type</th><th>Current</th><th>Since</th><th>Last game in streak</th></tr></thead><tbody>${CS_TYPES.map(([k]) => { const x = S.types[k];
+       return `<tr><td style="text-align:left">${esc(x.lab)}${(k === 'ats' || k === 'ou') ? `<div class="note">lines for ${x.lines}/${x.n} games</div>` : ''}</td><td>${csBadge(x.cur, false, (CS_TYPES.find(y => y[0] === k) || [])[4])}</td><td class="note">${x.cur && x.cur.n ? esc(csDate(x.cur.games[0].date)) : '—'}</td><td class="note">${x.cur && x.cur.n ? esc(csDate(x.cur.games[x.cur.games.length - 1].date)) : '—'}</td></tr>`; }).join('')}</tbody></table></div>
+      <p class="note">Only streaks that are still alive, counted from the team’s most recent game of each type backward. No games of a type = N/A.</p></div>
      <h2>Recent form</h2><div class="card"><div class="wlrow">${T.l10.map(csChip).join('')}</div><p class="note">Last ${T.l10.length} games, oldest → newest.</p>
       <div class="scroll"><table><thead><tr><th></th><th>Last 5</th><th>${D.year} season</th></tr></thead><tbody>
        <tr><td>Record</td><td>${T.l5.filter(x => x.res === 'W').length}-${T.l5.filter(x => x.res === 'L').length}</td><td>${T.season.filter(x => x.res === 'W').length}-${T.season.filter(x => x.res === 'L').length}</td></tr>
@@ -3289,6 +3442,102 @@ async function csH2H(id) {
       <p class="note">${L.length} completed games, ${yrs[yrs.length - 1]}–${yrs[0]} ${tag('hist')}. Conference opponents first. Streak = consecutive results against that opponent in this window.${failed ? ` <span class="warn">${failed} season(s) failed to load.</span>` : ''}</p>` : '<p class="mut">No completed games found.</p>';
   } catch (e) { if ($('csH2H')) $('csH2H').innerHTML = errBox(e, 'head-to-head'); }
 }
+
+// ----- NFL team streaks (reuses the college streak engine on NFL results; division games stand in for "conference") -----
+const nflCsGame = g => ({ id: g.id, date: g.date, done: g.done && g.hs != null && g.as != null, stype: g.stype, h: { id: g.home, short: g.home, abbr: g.home }, a: { id: g.away, short: g.away, abbr: g.away }, hs: g.hs, as: g.as, neutral: !!g.neutral, confGame: !!(DIV_OF[g.home] && DIV_OF[g.home] === DIV_OF[g.away]), line: g.line, total: g.total, hr: null, ar: null });
+VIEWS.tstreaks = async m => {
+  const f = Object.assign({ type: 'all', dir: 'all', post: true }, LS.get('ns:f', {})); busy(m, 'Loading this season and last…');
+  const cur = await loadCurrent(); await glsEnsurePrev(cur.year); const a = await loadSeason(cur.year, p => prog(p), true); if (location.hash.split('-')[0] !== '#tstreaks') return;
+  const seen = new Set(), games = []; [...(SEASON[cur.year - 1] || []), ...a].forEach(g => { if (g.id && !seen.has(g.id)) { seen.add(g.id); games.push(nflCsGame(g)); } });
+  const types = CS_TYPES.filter(t => t[0] !== 'ranked').map(t => t[0] === 'conf' ? ['conf', 'Division', t[2], t[3]] : t);
+  const draw = () => { const T = types.find(x => x[0] === f.type) || types[0]; const gs = f.post ? games : games.filter(g => g.stype !== 3);
+    let rows = Object.keys(DIV_OF).map(id => { const sub = csTeamGames(gs, id).filter(T[2]); return { id, r: csRun(sub, T[3]), last5: csTeamGames(gs, id).slice(-5) }; }).filter(x => x.r && x.r.n > 0);
+    if (f.dir !== 'all') rows = rows.filter(x => f.dir === 'W' ? ['W', 'O'].includes(x.r.k) : ['L', 'U'].includes(x.r.k)); rows.sort((x, y) => y.r.n - x.r.n || x.id.localeCompare(y.id)); const isBet = f.type === 'ats' || f.type === 'ou';
+    m.innerHTML = `<div class="row"><select id="nsT" style="flex:1" aria-label="Streak type">${types.map(([k, l]) => `<option value="${k}" ${k === f.type ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
+     <div class="seg" style="margin-top:6px">${[['all', 'All'], ['W', f.type === 'ou' ? 'Overs' : 'Winning'], ['L', f.type === 'ou' ? 'Unders' : 'Losing']].map(([v, l]) => `<button class="${f.dir === v ? 'on' : ''}" data-nd="${v}">${l}</button>`).join('')}</div>
+     <label class="row note" style="margin-top:8px;flex-wrap:nowrap"><input type="checkbox" id="nsP" class="cb" ${f.post ? 'checked' : ''}><span>Include playoff games</span></label>
+     <h2>Current ${esc(T[1].toLowerCase())} streaks</h2><div class="card">${rows.length ? rows.map(x => { const sc = x.r.games; const pf = mean(sc.map(g => g.me)), pa = mean(sc.map(g => g.op));
+       return `<div class="game"><div style="min-width:0">${logo(x.id)}<b>${esc(x.id)}</b><div class="note">${esc(csDate(sc[0].date))} – ${esc(csDate(sc[sc.length - 1].date))}${x.r.open ? ' · started before last season' : ''}</div><div class="note">${sc.slice(-6).map(g => `${g.home ? 'vs' : g.away ? '@' : 'vs'} ${esc(g.opp.short)} ${g.me}-${g.op}${g.post ? ' P' : ''}`).join(' · ')}</div>${!isBet ? `<div class="note">During streak: ${f1(pf)} scored, ${f1(pa)} allowed per game</div>` : ''}<div class="wlrow" style="margin-top:4px">${x.last5.map(csChip).join('')}</div></div>${csBadge(x.r, true, T[4])}</div>`; }).join('') : '<p class="mut">No current streaks match.</p>'}</div>
+     <p class="note">Final scores only ${tag('hist')}, ${cur.year - 1}–${cur.year}. ${isBet ? 'Betting streaks use only games where ESPN kept the line; a game without one ends the streak.' : 'Ties end win and loss streaks.'} Last-5 chips run oldest → newest.</p>`;
+    const save = () => { LS.set('ns:f', f); draw(); }; $('nsT').onchange = e => { f.type = e.target.value; save(); }; $('nsP').onchange = e => { f.post = e.target.checked; save(); }; m.querySelectorAll('[data-nd]').forEach(b => b.onclick = () => { f.dir = b.dataset.nd; save(); }); };
+  draw();
+};
+
+// ================= PREDICTION LEDGER — accountability for every pregame prediction (NFL + college) =================
+// Rules: a prediction is recorded only before kickoff. The FIRST prediction is frozen forever; later pregame changes are kept
+// separately as "latest" (with a count). Nothing is written after kickoff. Results are filled in automatically once final.
+const LEDGER = { k: 'ledger:v1', d: null };
+const ldLoad = () => LEDGER.d || (LEDGER.d = LS.get(LEDGER.k, {}));
+const ldSave = () => { try { LS.set(LEDGER.k, LEDGER.d); } catch (e) {} };
+// g: {lg, id, date, h, a, hName, aName, week, line, total}; P: {hp, ap, p, conf, src, flags:[]}
+function ldRecord(g, P) {
+  if (!g || !g.id || !g.date || !isFinite(P.hp) || !isFinite(P.ap)) return; const kick = Date.parse(g.date); if (!(Date.now() < kick - 60e3)) return; // never after kickoff
+  const D = ldLoad(), key = g.lg + ':' + g.id; const snap = { t: Date.now(), hp: +P.hp.toFixed(2), ap: +P.ap.toFixed(2), p: +P.p.toFixed(4), conf: P.conf || null, src: P.src || 'engine', flags: P.flags || [], line: g.line ?? null, total: g.total ?? null };
+  let e = D[key]; if (!e) { e = D[key] = { lg: g.lg, id: g.id, date: g.date, h: g.h, a: g.a, hName: g.hName || g.h, aName: g.aName || g.a, week: g.week ?? null, first: snap, latest: null, updates: 0, res: null }; ldSave(); return; }
+  if (e.res) return; e.date = g.date; const ref = e.latest || e.first;
+  if (Math.abs(ref.hp - snap.hp) > .25 || Math.abs(ref.ap - snap.ap) > .25 || Math.abs(ref.p - snap.p) > .01 || ref.src !== snap.src) { e.latest = snap; e.updates++; ldSave(); }
+}
+function ldPlayers(lg, id, rows) { const D = ldLoad(), e = D[lg + ':' + id]; if (!e || e.res || Date.now() >= Date.parse(e.date) - 60e3) return; if (!e.players) { e.players = rows; ldSave(); } }
+// fill results from any loaded games (NFL: SEASON cache; college: CFB season data)
+function ldGrade(lg, games) { const D = ldLoad(); let n = 0; games.forEach(g => { const id = String(g.id), e = D[lg + ':' + id]; if (!e || e.res) return; const hs = lg === 'cfb' ? g.hs : g.hs, as = g.as; if (!g.done || hs == null || as == null) return; e.res = { hs, as, t: Date.now() }; n++; }); if (n) ldSave(); return n; }
+// automatic recording: the league's current-week upcoming games, using the same engine the rest of the app shows
+async function ldAutoNfl() { try { const cur = await loadCurrent(); await glsEnsurePrev(cur.year); const season = await loadSeason(cur.year); const R = rateTeams(season.filter(g => g.stype !== 3));
+  [...season, ...cur.events].filter(g => !g.done && g.state === 'pre' && g.home && g.away).forEach(g => { const pr = predGame(R, g.home, g.away, g.neutral, glsEnvNfl(g, season)); if (!pr.P) return;
+    ldRecord({ lg: 'nfl', id: g.id, date: g.date, h: g.home, a: g.away, week: g.week, line: g.line, total: g.total }, { hp: pr.hp, ap: pr.ap, p: pr.p, conf: glsConfidence(pr.P).lab, src: 'engine', flags: pr.P.fx.map(x => x.lab) }); });
+  ldGrade('nfl', Object.values(SEASON).flat()); } catch (e) {} }
+async function ldAutoCfb() { try { const R = await cfbRatings(); const cur = await cfbCurrent(); const games = [...R.season, ...cur.events];
+  games.filter(g => !g.done && g.state === 'pre' && R.r[g.h.id] != null && R.r[g.a.id] != null).forEach(g => { const p = cfbPred(R, g.h.id, g.a.id, g.neutral, g.date);
+    ldRecord({ lg: 'cfb', id: g.id, date: g.date, h: cfbAb(g.h), a: cfbAb(g.a), hName: g.h.short, aName: g.a.short, week: (g.stype === 3 ? 'Post ' : '') + g.week, line: g.line, total: g.total }, { hp: p.hp, ap: p.ap, p: p.p, conf: glsConfidence(p.P).lab, src: 'engine', flags: p.P.fx.map(x => x.lab) }); });
+  ldGrade('cfb', [...(CFB.prevGames || []), ...R.season, ...cur.events]); } catch (e) {} }
+// ---------- metrics ----------
+function ldMetrics(L, which = 'first') { const R = L.filter(e => e.res && e.res.hs !== e.res.as).map(e => { const P = (which === 'latest' && e.latest) || e.first, am = e.res.hs - e.res.as, pm = P.hp - P.ap;
+    return { e, P, ok: (P.p >= .5) === (am > 0), errM: pm - am, errT: (P.hp + P.ap) - (e.res.hs + e.res.as), errPts: (Math.abs(P.hp - e.res.hs) + Math.abs(P.ap - e.res.as)) / 2, brier: (P.p - (am > 0 ? 1 : 0)) ** 2,
+      ats: P.line != null && P.line !== 0 && am !== -P.line ? ((pm > -P.line) === (am > -P.line)) : null }; });
+  const m = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null; const at = R.filter(r => r.ats != null);
+  return { R, n: R.length, win: m(R.map(r => r.ok ? 1 : 0)), maeM: m(R.map(r => Math.abs(r.errM))), maeT: m(R.map(r => Math.abs(r.errT))), maePts: m(R.map(r => r.errPts)), brier: m(R.map(r => r.brier)), biasT: m(R.map(r => r.errT)), atsN: at.length, atsW: at.filter(r => r.ats).length }; }
+// ---------- view (shared by both leagues) ----------
+async function ldView(m, lg) {
+  m.innerHTML = '<div class="sk"></div><div class="sk" style="width:70%"></div>';
+  if (lg === 'nfl') { const cur = await loadCurrent(); await loadSeason(cur.year).catch(() => {}); await ldAutoNfl(); } else await ldAutoCfb();
+  const all = Object.values(ldLoad()).filter(e => e.lg === lg).sort((x, y) => Date.parse(y.date) - Date.parse(x.date)); const st = Object.assign({ view: 'first', filter: 'all' }, LS.get('ld:f:' + lg, {}));
+  const M = ldMetrics(all, st.view), pend = all.filter(e => !e.res);
+  const grp = (keyFn) => { const g = {}; M.R.forEach(r => { const k = keyFn(r.e); (g[k] = g[k] || []).push(r); }); return Object.entries(g).map(([k, rs]) => [k, rs.length, rs.filter(r => r.ok).length / rs.length, rs.reduce((s, r) => s + Math.abs(r.errM), 0) / rs.length]); };
+  const byMonth = grp(e => new Date(e.date).toLocaleDateString([], { year: 'numeric', month: 'short' })), byWeek = grp(e => `${new Date(e.date).getFullYear() - (new Date(e.date).getMonth() < 6 ? 1 : 0)} · Wk ${e.week ?? '?'}`), bySeason = grp(e => String(new Date(e.date).getFullYear() - (new Date(e.date).getMonth() < 6 ? 1 : 0)));
+  const bins = [[.5, .6], [.6, .7], [.7, .8], [.8, .9], [.9, 1.01]].map(([lo, hi]) => { const b = M.R.filter(r => Math.max(r.P.p, 1 - r.P.p) >= lo && Math.max(r.P.p, 1 - r.P.p) < hi); return b.length ? [lo, hi, b.length, b.reduce((s, r) => s + Math.max(r.P.p, 1 - r.P.p), 0) / b.length, b.filter(r => r.ok).length / b.length] : null; }).filter(Boolean);
+  const misses = M.R.slice().sort((x, y) => Math.abs(y.errM) - Math.abs(x.errM)).slice(0, 5);
+  const why = r => { const out = []; if (!r.ok && Math.max(r.P.p, 1 - r.P.p) >= .7) out.push(`a ${pc(Math.max(r.P.p, 1 - r.P.p), 0)} favorite lost — upsets at this level happen about ${pc(1 - Math.max(r.P.p, 1 - r.P.p), 0)} of the time`);
+    if (Math.abs(r.errT) >= 17) out.push(`scoring was ${r.errT < 0 ? 'far higher' : 'far lower'} than expected (${r.errT < 0 ? '+' : '−'}${f1(Math.abs(r.errT), 0)} total) — usually turnovers, special-teams/defensive scores or pace`);
+    if ((r.P.flags || []).some(f => /QB|Missing|Wind/.test(f))) out.push('pregame adjustments were in play: ' + r.P.flags.filter(f => /QB|Missing|Wind/.test(f)).join(', '));
+    if (r.P.conf === 'Low') out.push('the model flagged this game as low-confidence beforehand');
+    if (!out.length) out.push('a large margin swing — single-game variance (±' + (lg === 'cfb' ? 17 : 13) + ' points is normal) rather than a pattern');
+    return out.join('; ') + '.'; };
+  const row = e => { const P = e.first, L = e.latest, res = e.res; const pk = P.p >= .5 ? e.h : e.a; const ok = res ? ((P.p >= .5) === (res.hs > res.as)) : null;
+    return `<div class="game"><div style="min-width:0"><b>${esc(e.aName)} ${res ? res.as : ''}</b> @ <b>${esc(e.hName)} ${res ? res.hs : ''}</b> <span class="note">${esc(new Date(e.date).toLocaleDateString([], { month: 'short', day: 'numeric' }))}</span>
+      <div class="note">Original (${esc(new Date(P.t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}): ${esc(e.a)} ${f1(P.ap, 0)}–${f1(P.hp, 0)} ${esc(e.h)} · ${esc(pk)} ${pc(Math.max(P.p, 1 - P.p), 0)}${P.conf ? ' · ' + esc(P.conf) + ' confidence' : ''}</div>
+      ${L ? `<div class="note">Updated ${e.updates}× before kickoff (latest ${esc(L.src)}): ${esc(e.a)} ${f1(L.ap, 0)}–${f1(L.hp, 0)} ${esc(e.h)} · ${pc(Math.max(L.p, 1 - L.p), 0)}</div>` : ''}
+      ${res ? `<div class="note">Margin error ${f1(Math.abs((P.hp - P.ap) - (res.hs - res.as)), 1)} · total error ${f1(Math.abs(P.hp + P.ap - res.hs - res.as), 1)}</div>` : ''}</div>${ok == null ? '<span class="note">Pending</span>' : ok ? '<b class="good">✓</b>' : '<b class="bad">✗</b>'}</div>`; };
+  const shown = all.filter(e => st.filter === 'all' || (st.filter === 'pending' ? !e.res : st.filter === 'graded' ? !!e.res : st.filter === 'wrong' ? e.res && ((e.first.p >= .5) !== (e.res.hs > e.res.as)) : true)).slice(0, 120);
+  const t = (rows, head) => rows.length ? `<div class="scroll"><table><thead><tr><th style="text-align:left">${head}</th><th>Games</th><th>Winners</th><th>Margin MAE</th></tr></thead><tbody>${rows.map(r => `<tr><td style="text-align:left">${esc(r[0])}</td><td>${r[1]}</td><td>${pc(r[2], 0)}</td><td>${f1(r[3], 1)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="mut">Nothing graded yet.</p>';
+  m.innerHTML = `<div class="seg">${[['first', 'Original predictions'], ['latest', 'Latest pregame update']].map(([k, l]) => `<button class="${st.view === k ? 'on' : ''}" data-ldv="${k}">${l}</button>`).join('')}</div>
+   <div class="kpis"><div class="kpi"><span>Graded games</span><b>${M.n}</b></div><div class="kpi"><span>Winners</span><b>${M.n ? pc(M.win, 1) : '—'}</b></div><div class="kpi"><span>Avg margin error</span><b>${M.n ? f1(M.maeM, 1) : '—'}</b></div><div class="kpi"><span>Avg team-score error</span><b>${M.n ? f1(M.maePts, 1) : '—'}</b></div><div class="kpi"><span>Avg total error</span><b>${M.n ? f1(M.maeT, 1) : '—'}</b></div><div class="kpi"><span>Brier</span><b>${M.n ? f1(M.brier, 3) : '—'}</b></div>${M.atsN ? `<div class="kpi"><span>vs market spread</span><b>${M.atsW}-${M.atsN - M.atsW}</b></div>` : ''}<div class="kpi"><span>Pending</span><b>${pend.length}</b></div></div>
+   <p class="note">Every prediction is saved before kickoff on this device. The original is locked and never rewritten; later pregame changes (new injury report, weather) are recorded separately. ${M.n ? `Totals run ${M.biasT >= 0 ? 'high' : 'low'} by ${f1(Math.abs(M.biasT), 1)} points on average.` : 'Results appear automatically once games go final.'}</p>
+   ${bins.length ? `<h2>Confidence calibration</h2><div class="card"><div class="scroll"><table><thead><tr><th>Model said</th><th>Games</th><th>Expected</th><th>Actual</th></tr></thead><tbody>${bins.map(b => `<tr><td>${Math.round(b[0] * 100)}–${Math.min(100, Math.round(b[1] * 100))}%</td><td>${b[2]}</td><td>${pc(b[3], 0)}</td><td class="${Math.abs(b[4] - b[3]) > .1 && b[2] >= 15 ? 'warn' : ''}">${pc(b[4], 0)}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
+   ${M.n ? `<h2>By week</h2><div class="card">${t(byWeek, 'Week')}</div><h2>By month</h2><div class="card">${t(byMonth, 'Month')}</div><h2>By season</h2><div class="card">${t(bySeason, 'Season')}</div>` : ''}
+   ${misses.length ? `<h2>Biggest misses</h2><div class="card">${misses.map(r => `<div class="game"><div><b>${esc(r.e.aName)} ${r.e.res.as} @ ${esc(r.e.hName)} ${r.e.res.hs}</b><div class="note">Predicted ${esc(r.e.a)} ${f1(r.P.ap, 0)}–${f1(r.P.hp, 0)} ${esc(r.e.h)} · off by ${f1(Math.abs(r.errM), 0)} on the margin</div><div class="note">Possible reasons: ${esc(why(r))}</div></div></div>`).join('')}</div>` : ''}
+   ${lg === 'nfl' ? `<h2>Player projections</h2><div class="card" id="ldPl"><p class="note">Recorded when you run the Matchup Simulator before kickoff; graded against nflverse game logs.</p></div>` : ''}
+   <h2>History</h2><div class="row" style="margin-bottom:6px"><select id="ldF" aria-label="Filter">${[['all', 'All predictions'], ['pending', 'Pending'], ['graded', 'Graded'], ['wrong', 'Missed winners']].map(([k, l]) => `<option value="${k}" ${st.filter === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+   <div class="card">${shown.length ? shown.map(row).join('') : '<p class="mut">No predictions recorded yet. They’re saved automatically for upcoming games whenever this league’s data loads.</p>'}</div>`;
+  m.querySelectorAll('[data-ldv]').forEach(b => b.onclick = () => { st.view = b.dataset.ldv; LS.set('ld:f:' + lg, st); ldView(m, lg); });
+  $('ldF').onchange = e => { st.filter = e.target.value; LS.set('ld:f:' + lg, st); ldView(m, lg); };
+  if (lg === 'nfl' && $('ldPl')) ldGradePlayers().then(h => { if ($('ldPl') && h) $('ldPl').innerHTML = h; }).catch(() => {});
+}
+async function ldGradePlayers() { const rows = []; await nvLoad(['meta']); if (!NV.meta) return null;
+  for (const e of Object.values(ldLoad()).filter(e => e.lg === 'nfl' && e.res && e.players)) for (const p of e.players) { const [pl, cols] = await nvFindPlayer(p.name, p.team); if (!pl) continue; const C = n => cols.indexOf(n); const g = pl.g.find(r => r[0] === e.week); if (!g) continue;
+    const act = p.k === 'py' ? g[C('passing_yards')] : p.k === 'ruy' ? g[C('rushing_yards')] : p.k === 'ry' ? g[C('receiving_yards')] : p.k === 'rec' ? g[C('receptions')] : null; if (act == null) continue; rows.push({ p, act, err: Math.abs(p.proj - act) }); }
+  if (!rows.length) return '<p class="note">No graded player projections yet (needs a simulator run before kickoff and the next nflverse update after the game).</p>';
+  const by = k => rows.filter(r => r.p.k === k); const lab = { py: 'Passing yds', ruy: 'Rushing yds', ry: 'Receiving yds', rec: 'Receptions' };
+  return `<div class="scroll"><table><thead><tr><th style="text-align:left">Stat</th><th>Projections</th><th>Avg error</th></tr></thead><tbody>${Object.keys(lab).map(k => by(k).length ? `<tr><td style="text-align:left">${lab[k]}</td><td>${by(k).length}</td><td>${f1(by(k).reduce((s, r) => s + r.err, 0) / by(k).length, 1)}</td></tr>` : '').join('')}</tbody></table></div>`; }
+VIEWS.ledger = m => ldView(m, 'nfl'); CVIEWS.ledger = m => ldView(m, 'cfb');
 
 // ================= PLAYERS — redesigned list + profile (NFL and college share one profile) =================
 const PL_POS = [['all', 'All'], ['QB', 'QB'], ['RB', 'RB'], ['WR', 'WR'], ['TE', 'TE'], ['OL', 'OL'], ['DL', 'DL'], ['LB', 'LB'], ['DB', 'DB'], ['ST', 'K/P']];
@@ -3444,7 +3693,7 @@ async function plNflExtras(pid, p, team, st, sel, Y0) {
   if (ps && ps.passingAttempts > 120) { const td = ps.passingTouchdowns / ps.passingAttempts, it = ps.interceptions / ps.passingAttempts; const tdS = shr(td, .045, ps.passingAttempts, 250), itS = shr(it, .022, ps.passingAttempts, 400); if (Math.abs(td - .045) > .015) flags.push(`TD rate ${pc(td)} vs ~4.5% norm; shrunk ${pc(tdS)} — ${td > tdS ? 'likely to dip' : 'likely to rise'}.`); if (Math.abs(it - .022) > .008) flags.push(`INT rate ${pc(it)}; shrunk ${pc(itS)}.`); }
   const rc = cur.receiving; if (rc && rc.receptions > 25) { const tdr = rc.receivingTouchdowns / rc.receptions; if (tdr > .12) flags.push(`${rc.receivingTouchdowns} TD on ${rc.receptions} catches (${pc(tdr)}) — TD-per-catch rates this high usually fall.`); }
   el.innerHTML = (flags.length ? `<h3>Sustainability flags ${tag('model')}</h3><div class="card">${flags.map(f => `<p class="note">${esc(f)}</p>`).join('')}</div>` : '') + '<div id="nvp"></div>';
-  try { await nvLoad(['meta']); if (NV.meta && team && p.name) { const [pl, cols] = await nvFindPlayer(p.name, team); if ($('nvp')) $('nvp').innerHTML = pl ? nvPlayerBlock(pl, cols) : '<p class="note">No nflverse game log found for this player this season.</p>'; } } catch (e) {}
+  try { await nvLoad(['meta']); if (NV.meta && team && p.name) { const [pl, cols] = await nvFindPlayer(p.name, team); if ($('nvp')) $('nvp').innerHTML = pl ? (await plIntel(pl, cols, team, p.pos ? plGrpOf(p.pos) : plGuess(st)).catch(() => '')) + nvPlayerBlock(pl, cols) : '<p class="note">No nflverse game log found for this player this season.</p>'; } } catch (e) {}
 }
 // NFL entry point used everywhere (Players tab, depth charts, streaks, QB table…)
 async function playerSheet(id) {
@@ -3454,11 +3703,43 @@ async function playerSheet(id) {
 }
 // College entry point (team roster → player)
 async function cfbPlayerSheet(pid, info, teamId) { const t = teamId ? cfbT(teamId) : null; return plProfile('cfb', pid, { p: info || {}, name: info?.name, teamObj: t, back: teamId ? () => cfbTeamSheet(teamId) : null, backLabel: t?.short || 'Team' }); }
+// ---------- NFL player intelligence from nflverse weekly logs (current season) ----------
+const PL_NV = {
+  QB: [['passing_yards', 'Pass yds'], ['passing_tds', 'Pass TD'], ['passing_interceptions', 'INT'], ['rushing_yards', 'Rush yds']],
+  RB: [['carries', 'Car'], ['rushing_yards', 'Rush yds'], ['receptions', 'Rec'], ['receiving_yards', 'Rec yds'], ['rushing_tds', 'Rush TD']],
+  WR: [['targets', 'Tgt'], ['receptions', 'Rec'], ['receiving_yards', 'Rec yds'], ['receiving_tds', 'Rec TD'], ['target_share', 'Tgt share']],
+  DEF: [['def_tackles_solo', 'Solo tkl'], ['def_sacks', 'Sacks'], ['def_qb_hits', 'QB hits'], ['def_pass_defended', 'PD'], ['def_interceptions', 'INT']],
+  ST: [['fg_made', 'FGM'], ['fg_att', 'FGA']] };
+PL_NV.TE = PL_NV.WR; PL_NV.DL = PL_NV.LB = PL_NV.DB = PL_NV.DEF; PL_NV.OL = []; PL_NV.OTHER = [];
+const plNvGrp = pos => plGrpOf(pos === 'SAF' ? 'S' : pos);
+async function plIntel(pl, cols, team, grp) {
+  const C = n => cols.indexOf(n); const g = pl.g.slice().sort((a, b) => a[0] - b[0]); const keys = PL_NV[grp] || [];
+  const season = SEASON[NOW.year] || (await loadSeason(NOW.year).catch(() => [])); const homeOf = r => { const opp = r[C('opponent_team')]; const gm = season.find(x => x.week === r[0] && ((x.home === team && x.away === opp) || (x.away === team && x.home === opp))); return gm ? gm.home === team : null; };
+  const avg = (rows, k) => { const v = rows.map(r => r[C(k)]).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+  const snapK = ['DL', 'LB', 'DB'].includes(grp) ? 'defPct' : 'offPct';
+  const splits = [['Last 5', g.slice(-5)], ['Last 10', g.slice(-10)], ['Last 15', g.slice(-15)], ['Home', g.filter(r => homeOf(r) === true)], ['Away', g.filter(r => homeOf(r) === false)], ['Season', g]].filter(([, rows], i) => rows.length && !(i === 1 && g.length <= 5) && !(i === 2 && g.length <= 10));
+  const fmt = (k, v) => v == null ? 'N/A' : k === 'target_share' ? pc(v, 0) : f1(v, 1);
+  // consistency: coefficient of variation of PPR fantasy points (lower = steadier)
+  const fp = g.map(r => r[C('fantasy_points_ppr')]).filter(x => x != null); const mu = fp.length ? fp.reduce((a, b) => a + b, 0) / fp.length : 0; const sd = fp.length > 2 ? Math.sqrt(fp.reduce((s, x) => s + (x - mu) ** 2, 0) / (fp.length - 1)) : null; const cv = sd != null && mu > 1 ? sd / mu : null;
+  const cons = cv == null ? 'N/A' : cv < .35 ? 'High' : cv < .6 ? 'Medium' : 'Low';
+  // positional rank (league-wide, same position group, season total of the key stat)
+  let rank = ''; if (keys.length) { const k = grp === 'WR' || grp === 'TE' ? 'receiving_yards' : grp === 'RB' ? 'rushing_yards' : grp === 'QB' ? 'passing_yards' : grp === 'ST' ? 'fg_made' : 'def_sacks';
+    const teams = Object.keys(TM); const all = await pool(teams, 6, t => nvPlayers(t)); const pts = []; all.forEach(d => { if (!d || d.__err) return; const CC = n => d.cols.indexOf(n); d.players.forEach(p => { if (plNvGrp(p.pos) !== grp) return; const tot = p.g.reduce((s, r) => s + (r[CC(k)] || 0), 0); if (tot > 0) pts.push([p.id, tot]); }); });
+    pts.sort((a, b) => b[1] - a[1]); const i = pts.findIndex(x => x[0] === pl.id); if (i >= 0) rank = `#${i + 1} of ${pts.length} ${grp === 'ST' ? 'kickers' : grp + 's'} in ${k.replace(/_/g, ' ')} (${Math.round(pts[i][1])})`; }
+  const snaps = avg(g.slice(-5), snapK), snapS = avg(g, snapK);
+  return `<h3>Player intelligence · ${NV.meta?.season || NOW.year} through week ${NV.meta?.week || '?'} ${tag('hist')}</h3><div class="card">
+   <div class="kpis k3"><div class="kpi"><span>Snap share (last 5)</span><b>${snaps == null ? 'N/A' : pc(snaps, 0)}</b></div><div class="kpi"><span>Consistency</span><b>${cons}</b></div><div class="kpi"><span>Games</span><b>${g.length}</b></div></div>
+   ${rank ? `<p class="note"><b>${esc(rank)}</b></p>` : ''}
+   ${keys.length ? `<div class="scroll"><table><thead><tr><th style="text-align:left">Per game</th>${keys.map(([, l]) => `<th>${esc(l)}</th>`).join('')}<th>Snap %</th></tr></thead><tbody>${splits.map(([lab, rows]) => `<tr><td style="text-align:left">${lab} <span class="note">(${rows.length})</span></td>${keys.map(([k]) => `<td>${fmt(k, avg(rows, k))}</td>`).join('')}<td>${fmt('target_share', avg(rows, snapK))}</td></tr>`).join('')}</tbody></table></div>` : ''}
+   ${keys.length ? `<h3>By opponent</h3><div class="scroll"><table><thead><tr><th>Wk</th><th>Opp</th>${keys.map(([, l]) => `<th>${esc(l)}</th>`).join('')}</tr></thead><tbody>${g.slice().reverse().map(r => `<tr><td>${r[0]}</td><td style="text-align:left">${homeOf(r) === false ? '@' : 'vs'} ${esc(r[C('opponent_team')])}</td>${keys.map(([k]) => `<td>${fmt(k, r[C(k)])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : ''}
+   <p class="note">Consistency = how much weekly PPR fantasy output varies (High = steady). Routes run, red-zone and third-down splits, and results against specific coverages aren’t in the free nflverse weekly files, so they’re N/A. Earlier seasons: use the season dropdown above (ESPN season totals).</p></div>`;
+}
 
 // ================= NFL PLAYER STREAKS (league-wide, from nflverse weekly player logs) =================
 // A streak = consecutive games PLAYED meeting the mark (byes and missed games don't break or extend it).
 const STK_CATS = [
   ['td', 'Scored a TD', 'g', (v) => v('rushing_tds') + v('receiving_tds') > 0],
+  ['td2', '2+ total TDs', 'g', (v) => v('rushing_tds') + v('receiving_tds') >= 2],
   ['pass250', '250+ passing yards', 'QB', (v) => v('passing_yards') >= 250],
   ['pass2td', '2+ passing TDs', 'QB', (v) => v('passing_tds') >= 2],
   ['noint', 'No INT thrown (15+ att)', 'QB', (v, a) => a('attempts') >= 15 && v('passing_interceptions') === 0],
@@ -3477,52 +3758,80 @@ const STK_POS = [['all', 'All positions'], ['QB', 'QB'], ['RB', 'RB'], ['WR', 'W
 const stkPosOk = (pos, f) => f === 'all' || (f === 'D' ? ['DL', 'LB', 'DB', 'DE', 'DT', 'CB', 'S', 'SAF', 'OLB', 'ILB', 'MLB', 'FS', 'SS', 'NT'].includes(pos) : pos === f);
 function stkCompute(all) {
   const out = [];
-  all.forEach(([t, d]) => { if (!d) return; const C = {}; d.cols.forEach((n, i) => C[n] = i);
+  all.forEach(([t, d]) => { if (!d) return; const C = {}; d.cols.forEach((n, i) => C[n] = i); const teamLast = Math.max(0, ...d.players.map(p => Math.max(0, ...(p.g || []).map(r => r[0]))));
     d.players.forEach(p => { const g = (p.g || []).slice().sort((x, y) => x[0] - y[0]); if (!g.length) return;
       STK_CATS.forEach(([k, l, grp, test]) => { let s = 0, hits = 0, last = null;
         const T = r => test(n => r[C[n]] ?? 0, n => r[C[n]] ?? 0);
         g.forEach(r => { if (T(r)) hits++; }); for (let i = g.length - 1; i >= 0; i--) { if (T(g[i])) s++; else break; }
         // longest this season (for context)
         let best = 0, run = 0; g.forEach(r => { if (T(r)) { run++; best = Math.max(best, run); } else run = 0; });
-        if (s >= 3) out.push({ t, id: p.id, n: p.name, pos: p.pos, k, l, s, best, hits, gp: g.length, last: g[g.length - 1][0], opp: g[g.length - 1][C.opponent_team] }); }); }); });
+        if (best >= 3) { let r = 0, bs = null, be = null, cs = null; g.forEach((row, i) => { if (T(row)) { if (!r) cs = row[0]; r++; if (r === best && bs == null) { bs = cs; be = row[0]; } } else r = 0; }); out.push({ hist: true, t, id: p.id, n: p.name, pos: p.pos, k, l, s: best, from: bs, to: be, alive: s === best && g[g.length - 1][0] === teamLast }); }
+        if (s >= 3 && g[g.length - 1][0] === teamLast) out.push({ t, id: p.id, n: p.name, pos: p.pos, k, l, s, best, hits, gp: g.length, last: g[g.length - 1][0], teamLast, opp: g[g.length - 1][C.opponent_team] }); }); }); });
   return out;
 }
 VIEWS.streaks = async m => {
-  const st = Object.assign({ team: 'all', pos: 'all', cat: 'all', active: true }, LS.get('stk:f', {}));
+  const st = Object.assign({ team: 'all', pos: 'all', cat: 'all', mode: 'cur' }, LS.get('stk:f', {}));
   m.innerHTML = `<div class="note">Loading weekly logs for all 32 teams…</div><div class="prog"><i id="pg"></i></div>`;
   await nvLoad(['meta']); if (!NV.meta) { m.innerHTML = naBox('Player streaks', 'The nflverse player data file isn’t available right now (it’s built by the repo’s data job). ' + esc(NV.err || '')); return; }
   const teams = Object.keys(TM).sort(); const res = await pool(teams, 6, t => nvPlayers(t), p => prog(p)); if (location.hash.split('-')[0] !== '#streaks') return;
   const all = teams.map((t, i) => [t, res[i] && !res[i].__err ? res[i] : null]); const failed = all.filter(x => !x[1]).map(x => x[0]);
   const S = stkCompute(all), wk = NV.meta.week;
   const draw = () => {
-    let L = S.filter(x => (st.team === 'all' || x.t === st.team) && stkPosOk(x.pos, st.pos) && (st.cat === 'all' || x.k === st.cat) && (!st.active || x.last >= wk - 1));
+    let L = S.filter(x => (st.mode === 'best' ? x.hist : !x.hist) && (st.team === 'all' || x.t === st.team) && stkPosOk(x.pos, st.pos) && (st.cat === 'all' || x.k === st.cat));
     // one row per player per category, longest first; in "All" keep each player's best few
     L.sort((a, b) => b.s - a.s || b.best - a.best || a.n.localeCompare(b.n));
     const shown = L.slice(0, 150);
     m.innerHTML = `<div class="row"><select id="stkT" style="flex:1" aria-label="Team"><option value="all">All teams</option>${teams.map(t => `<option ${t === st.team ? 'selected' : ''}>${t}</option>`).join('')}</select><select id="stkP" style="flex:1" aria-label="Position">${STK_POS.map(([v, l]) => `<option value="${v}" ${v === st.pos ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
      <div class="row" style="margin-top:6px"><select id="stkC" style="flex:1" aria-label="Streak type"><option value="all">All streak types</option>${STK_CATS.map(([k, l]) => `<option value="${k}" ${k === st.cat ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
-     <label class="row note" style="margin-top:8px;flex-wrap:nowrap"><input type="checkbox" id="stkA" class="cb" ${st.active ? 'checked' : ''}><span>Active only (alive through week ${wk})</span></label>
-     <div class="card">${shown.length ? shown.map(x => `<div class="game"><div>${logo(x.t)}<b>${esc(x.n)}</b> <span class="note">${esc(x.pos)} · ${esc(x.t)}</span><div class="note">${esc(x.l)} · ${x.hits} of ${x.gp} games this season${x.best > x.s ? ` · season best ${x.best}` : ''}${!st.active || x.last < wk - 1 ? ` · last game wk ${x.last}` : ''}</div></div><span class="badge good" style="white-space:nowrap">${x.s} straight</span></div>`).join('') : '<p class="mut">No streaks of 3+ games match these filters.</p>'}
+     <div class="seg" style="margin-top:8px">${[['cur', 'Active streaks'], ['best', 'Season-best streaks']].map(([k, l]) => `<button class="${st.mode === k ? 'on' : ''}" data-sm="${k}">${l}</button>`).join('')}</div>
+     <p class="note">${st.mode === 'best' ? 'Longest run of the season for each player and mark — includes streaks that have ended (marked “ended”).' : `Current streaks only — still alive after each team’s most recent game (data through week ${wk}).`}</p>
+     <div class="card">${shown.length ? shown.map(x => `<div class="game"><div>${logo(x.t)}<b>${esc(x.n)}</b> <span class="note">${esc(x.pos)} · ${esc(x.t)}</span><div class="note">${esc(x.l)} · ${x.hist ? `weeks ${x.from}–${x.to}${x.alive ? ' · still active' : ' · ended'}` : `${x.s} straight through week ${x.last} vs ${esc(x.opp || '')}`}</div></div><span class="badge ${x.hist && !x.alive ? '' : 'good'}" style="white-space:nowrap">${x.s} straight</span></div>`).join('') : '<p class="mut">No streaks of 3+ games match these filters.</p>'}
      ${L.length > shown.length ? `<p class="note">Showing the top ${shown.length} of ${L.length}. Narrow by team, position or type to see the rest.</p>` : ''}</div>
-     <p class="note">Streak = consecutive games played (byes and missed games are skipped). Minimum 3 games. nflverse weekly stats ${tag('hist')} · ${esc(nvAgo())}.${failed.length ? ` <span class="warn">Couldn’t load: ${failed.join(', ')}.</span>` : ''}</p>`;
+     <p class="note">A streak ends the moment a game misses the mark; a player who didn’t play in his team’s latest game isn’t listed. Byes don’t count. Minimum 3 games. Results from games played after the nightly nflverse update appear the next day. nflverse weekly stats ${tag('hist')} · ${esc(nvAgo())}.${failed.length ? ` <span class="warn">Couldn’t load: ${failed.join(', ')}.</span>` : ''}</p>`;
     const save = () => { LS.set('stk:f', st); draw(); };
     $('stkT').onchange = e => { st.team = e.target.value; save(); }; $('stkP').onchange = e => { st.pos = e.target.value; save(); };
-    $('stkC').onchange = e => { st.cat = e.target.value; save(); }; $('stkA').onchange = e => { st.active = e.target.checked; save(); };
+    $('stkC').onchange = e => { st.cat = e.target.value; save(); }; m.querySelectorAll('[data-sm]').forEach(b => b.onclick = () => { st.mode = b.dataset.sm; save(); });
   };
   draw();
 };
+
+// ================= THEME + GLOBAL SEARCH =================
+function uxTheme(mode) { const m = mode || LS.get('theme', 'dark'); document.body.classList.toggle('light', m === 'light'); const mc = document.querySelector('meta[name=theme-color]'); if (mc) mc.content = m === 'light' ? '#f4f6f9' : '#0a0d10'; }
+uxTheme();
+// Settings card: theme toggle (added to the shared Settings screen in both leagues)
+{ const _dv = VIEWS.data; VIEWS.data = async m => { await _dv(m); const box = document.createElement('div'); box.className = 'card'; const cur = LS.get('theme', 'dark');
+  box.innerHTML = `<h2 style="margin-top:0">Appearance</h2><div class="seg" style="margin:0">${[['dark', 'Dark'], ['light', 'Light']].map(([k, l]) => `<button class="${cur === k ? 'on' : ''}" data-th="${k}">${l}</button>`).join('')}</div>`;
+  m.prepend(box); box.querySelectorAll('[data-th]').forEach(b => b.onclick = () => { LS.set('theme', b.dataset.th); uxTheme(b.dataset.th); box.querySelectorAll('[data-th]').forEach(x => x.classList.toggle('on', x === b)); }); }; }
+// Global search: both leagues' teams, NFL players (any roster already loaded, or all 32 on request), and every screen
+async function uxSearch() {
+  $('sheetIn').innerHTML = `<input id="gsq" type="search" placeholder="Teams, players, screens…" autocomplete="off" style="width:100%"><div class="row" style="margin-top:6px"><label class="note row" style="flex-wrap:nowrap"><input type="checkbox" id="gsAll" class="cb"><span>Include every NFL roster (32 requests, cached)</span></label></div><div id="gsr" class="card" style="margin-top:8px"><p class="mut">Start typing.</p></div>`; showSheet('Search');
+  setTimeout(() => $('gsq')?.focus(), 50); const nflTeams = await loadTeams().catch(() => []); await cfbTeams().catch(() => {});
+  const nflPlayers = () => { const out = [], seen = new Set(); Object.keys(MEM).filter(k => k.startsWith('ro:')).forEach(k => { const t = TBYID[k.slice(3)]?.abbr; MEM[k].d.forEach(p => { if (!seen.has(p.id)) { seen.add(p.id); out.push(Object.assign({ team: t }, p)); } }); }); return out; };
+  const go = () => { const q = ($('gsq').value || '').trim().toLowerCase(); const el = $('gsr'); if (q.length < 2) { el.innerHTML = '<p class="mut">Type at least 2 letters.</p>'; return; }
+    const hit = s => String(s || '').toLowerCase().includes(q); const res = [];
+    (nflTeams || []).filter(t => hit(t.name) || hit(t.abbr)).slice(0, 6).forEach(t => res.push(`<div class="gsr" data-go="#teams-${esc(t.abbr)}">${logo(t.abbr)}<div><b>${esc(t.name)}</b><div class="note">NFL team</div></div></div>`));
+    CFB.teams.filter(t => hit(t.name) || hit(t.abbr)).slice(0, 8).forEach(t => res.push(`<div class="gsr" data-ct="${esc(t.id)}">${cfbLogo(t)}<div><b>${esc(t.name)}</b><div class="note">College team${CFB.confOf[t.id] ? ' · ' + esc(CFB.confOf[t.id]) : ''}</div></div></div>`));
+    nflPlayers().filter(p => hit(p.name)).slice(0, 15).forEach(p => res.push(`<div class="gsr" data-pid="${esc(p.id)}">${plHead(p.head, 32)}<div><b>${esc(p.name)}</b><div class="note">NFL · ${esc(p.pos)} · ${esc(p.team || '')}</div></div></div>`));
+    ['nfl', 'cfb'].forEach(lg => LG_ROUTES[lg].filter(r => hit(r[1]) || hit(r[3])).forEach(r => res.push(`<div class="gsr" data-go="${lgHash(lg, r[0])}"><span class="badge">${lg.toUpperCase()}</span><div><b>${esc(r[1])}</b><div class="note">Screen</div></div></div>`)));
+    el.innerHTML = res.length ? res.join('') : `<p class="mut">Nothing matches “${esc(q)}”.${$('gsAll').checked ? '' : ' Tick “Include every NFL roster” to search all NFL players.'}</p>`;
+    el.querySelectorAll('[data-go]').forEach(r => r.onclick = () => { closeSheet(); location.hash = r.dataset.go.slice(1); });
+    el.querySelectorAll('[data-ct]').forEach(r => r.onclick = () => cfbTeamSheet(r.dataset.ct)); el.querySelectorAll('[data-pid]').forEach(r => r.onclick = () => playerSheet(r.dataset.pid)); };
+  $('gsq').oninput = () => { clearTimeout(window._gs); window._gs = setTimeout(go, 150); };
+  $('gsAll').onchange = async e => { if (!e.target.checked) return go(); $('gsr').innerHTML = '<div class="prog"><i id="pg"></i></div>'; await pool(nflTeams, 6, t => loadRoster(t.id), p => prog(p)); go(); };
+}
+$('srchBtn').onclick = uxSearch;
 
 // ================= GRIDIRON LAB — LEAGUE SHELL: one app, two leagues (NFL / CFB) =================
 // Hash scheme: NFL screens keep their original hashes (#home, #scores, #teams-KC …) so every existing link and bookmark still works.
 // College screens use #cfb-<route>. The league is read from the hash, so a slow NFL task finishing late can never draw over a college screen.
 const LG_ROUTES = {
   nfl: [['home', 'NFL Home', 'home'], ['scores', 'Games', 'scores'],
-    ['sim', 'Matchup Simulator', 'predict', 'Simulator'], ['whatif', 'What-If', 'predict', 'What-If'], ['proj', 'Player Projections', 'predict', 'Player projections'], ['model', 'Model Record', 'predict', 'Model record'],
+    ['sim', 'Matchup Simulator', 'predict', 'Simulator'], ['whatif', 'What-If', 'predict', 'What-If'], ['proj', 'Player Projections', 'predict', 'Player projections'], ['model', 'Model Record', 'predict', 'Model record'], ['ledger', 'Prediction History', 'predict', 'History'],
     ['standings', 'Standings & Playoffs', 'standings', 'Standings & playoffs'], ['history', 'History', 'standings', 'History'],
-    ['teams', 'Teams', 'stats', 'Teams'], ['streaks', 'Player Streaks', 'stats', 'Streaks'], ['players', 'Players', 'stats', 'Players'], ['qb', 'Quarterbacks', 'stats', 'QBs'], ['offense', 'Offense', 'stats', 'Offense'], ['defense', 'Defense', 'stats', 'Defense'], ['injuries', 'Injuries', 'stats', 'Injuries'], ['coaches', 'Coaches', 'stats', 'Coaches'],
+    ['teams', 'Teams', 'stats', 'Teams'], ['streaks', 'Player Streaks', 'stats', 'Player streaks'], ['tstreaks', 'Team Streaks', 'stats', 'Team streaks'], ['players', 'Players', 'stats', 'Players'], ['qb', 'Quarterbacks', 'stats', 'QBs'], ['offense', 'Offense', 'stats', 'Offense'], ['defense', 'Defense', 'stats', 'Defense'], ['injuries', 'Injuries', 'stats', 'Injuries'], ['coaches', 'Coaches', 'stats', 'Coaches'],
     ['pickem', 'NFL Pick’em', 'pickem'], ['data', 'Settings & Data', 'settings']],
   cfb: [['home', 'College Football', 'home'], ['scores', 'Games', 'scores'],
-    ['sim', 'Matchup Simulator', 'predict', 'Simulator'], ['predict', 'Week Predictions', 'predict', 'This week'], ['modelrec', 'Model Record', 'predict', 'Model record'],
+    ['sim', 'Matchup Simulator', 'predict', 'Simulator'], ['predict', 'Week Predictions', 'predict', 'This week'], ['modelrec', 'Model Record', 'predict', 'Model record'], ['ledger', 'Prediction History', 'predict', 'History'],
     ['rank', 'Rankings', 'standings', 'Polls'], ['cfp', 'Playoff & Bowls', 'standings', 'Playoff & bowls'], ['conf', 'Conference Standings', 'standings', 'Conferences'],
     ['teams', 'Teams', 'stats', 'Teams'], ['streaks', 'Streaks & Trends', 'stats', 'Streaks'], ['stats', 'Team Stats', 'stats', 'Team stats'], ['power', 'Power Ratings', 'stats', 'Power ratings'],
     ['pickem', 'College Pick’em', 'pickem'], ['data', 'Settings & Data', 'settings']]
@@ -3600,7 +3909,8 @@ async function glRoute() {
 })();
 // Idle prefetch for whichever league is open (the NFL warm-up is skipped while you're in college, and vice versa)
 function glPrefetch() {
-  if (LEAGUE.cur === 'nfl') return prefetchIdle();
+  if (LEAGUE.cur === 'nfl') { setTimeout(() => ldAutoNfl(), 4000); return prefetchIdle(); }
+  setTimeout(() => ldAutoCfb(), 6000);
   (window.requestIdleCallback || (f => setTimeout(f, 1500)))(async () => { try { await cfbTeams(); await cfbRankings().catch(() => {}); await cfbStandings().catch(() => {}); await cfbRatings().catch(() => {}); } catch (e) {} }, { timeout: 5000 });
 }
 // Boot: first screen + idle prefetch for the league that's open
