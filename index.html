@@ -77,7 +77,7 @@ svg text{fill:var(--mut);font-size:10px}
 </head>
 <body>
 <header><button class="ib" id="backBtn" aria-label="Back" style="display:none">‹</button><button class="ib" id="menuBtn" aria-label="All sections">☰</button><b id="ttl">Gridiron Lab</b><button class="ib" id="refBtn" aria-label="Refresh live data">↻</button><span id="net" class="dot" title="Data connection"></span></header>
-<main id="main"><p class="mut">Loading…</p></main>
+<main id="main"><div class="sk" style="height:22px;width:55%"></div><div class="sk"></div><div class="sk" style="width:85%"></div><div class="sk" style="height:90px;border-radius:14px;margin-top:14px"></div><div class="sk" style="height:90px;border-radius:14px"></div></main>
 <nav class="tab" id="tabs"></nav>
 <div id="sheet"><div id="sheetBox"><div id="sheetBar"><b id="sheetT"></b><button class="sm" onclick="closeSheet()">✕ Close</button></div><div id="sheetIn"></div></div></div>
 <div id="toast"></div>
@@ -258,7 +258,7 @@ function GLsimulate(cfg, n, seed, progress) {
 <script>
 // ================= GRIDIRON LAB — CORE (data, models) =================
 'use strict';
-const VERSION = "2.1.0 (2026-12-19)";
+const VERSION = "3.0.0 (2026-12-19)";
 const SITE = 'https://site.api.espn.com/apis/site/v2/sports/football/nfl';
 const STAND = 'https://site.api.espn.com/apis/v2/sports/football/nfl/standings';
 const WEB = 'https://site.web.api.espn.com/apis/common/v3/sports/football/nfl';
@@ -331,15 +331,32 @@ async function getJSON(url) {
   } catch (e) { markSrc(k, false, e.name === 'AbortError' ? 'Timed out' : (e.message === 'Load failed' || e.message === 'Failed to fetch' ? 'Blocked or offline (network/CORS)' : e.message)); throw e; }
   finally { clearTimeout(to); }
 }
-const MEM = {}, META = {};
-// cached(key, ttlMs, loader): fresh cache → use; else fetch; on failure fall back to last good copy, flagged stale.
-async function cached(key, ttl, loader) {
+const MEM = {}, META = {}, INFL = {};
+// cached(key, ttlMs, loader, opt): fresh cache → use; else fetch (one request per key at a time); on failure fall back to last good copy, flagged stale.
+// opt.swr: if a stale copy exists, return it immediately and refresh in the background (stale-while-revalidate).
+function cacheFetch(key, loader) {
+  if (INFL[key]) return INFL[key];
+  INFL[key] = (async () => { const d = await loader(); const e = { t: Date.now(), d }; MEM[key] = e; META[key] = { t: e.t, stale: false }; LS.set('c:' + key, e); return d; })();
+  INFL[key].finally(() => { delete INFL[key]; }).catch(() => {});
+  return INFL[key];
+}
+const SWR_DONE = [];
+async function cached(key, ttl, loader, opt) {
   const now = Date.now();
   if (MEM[key] && now - MEM[key].t < ttl) return MEM[key].d;
   const c = MEM[key] || LS.get('c:' + key, null);
   if (c && now - c.t < ttl) { MEM[key] = c; META[key] = { t: c.t, stale: false }; return c.d; }
-  try { const d = await loader(); const e = { t: now, d }; MEM[key] = e; META[key] = { t: now, stale: false }; LS.set('c:' + key, e); return d; }
+  if (c && opt && opt.swr) { MEM[key] = c; META[key] = { t: c.t, stale: false, refreshing: true };
+    cacheFetch(key, loader).then(() => { SWR_DONE.push(key); swrNotify(key); }).catch(err => { META[key] = { t: c.t, stale: true, err: String(err.message || err) }; }); return c.d; }
+  try { return await cacheFetch(key, loader); }
   catch (err) { if (c) { MEM[key] = c; META[key] = { t: c.t, stale: true, err: String(err.message || err) }; return c.d; } throw err; }
+}
+// After a background refresh of data the current screen shows, quietly redraw it once (keeps scroll position)
+let swrTimer = null, swrLast = 0;
+function swrNotify(key) {
+  if (!/^(sb:now|stand|teams)/.test(key)) return; const r = (location.hash.slice(1) || 'home').split('-')[0]; if (!['home', 'standings'].includes(r)) return;
+  if (document.querySelector('#sheet.on') || Date.now() - swrLast < 30000) return;
+  clearTimeout(swrTimer); swrTimer = setTimeout(() => { swrLast = Date.now(); const y = window.scrollY; if (typeof STC !== 'undefined' && key.startsWith('stand')) STC.po = null; Promise.resolve(route(true)).then(() => window.scrollTo(0, y)); }, 400);
 }
 const metaTag = key => { const m = META[key]; if (!m) return ''; return m.stale ? tag('stale', 'Live fetch failed; showing last good copy') + ` <span class="note">last good ${fmtTime(m.t)}</span>` : tag('live') + ` <span class="note">${ago(m.t)}</span>`; };
 async function pool(items, n, fn, onProg) { const out = new Array(items.length); let i = 0, done = 0; const w = async () => { while (i < items.length) { const k = i++; try { out[k] = await fn(items[k], k); } catch (e) { out[k] = { __err: String(e.message || e) }; } done++; onProg && onProg(done / items.length); } }; await Promise.all(Array.from({ length: Math.min(n, items.length) }, w)); return out; }
@@ -352,7 +369,7 @@ async function loadTeams() {
     const j = await getJSON(SITE + '/teams');
     const arr = (j.sports?.[0]?.leagues?.[0]?.teams || []).map(x => x.team).filter(Boolean);
     return arr.map(t => ({ id: String(t.id), abbr: t.abbreviation, name: t.displayName, short: t.shortDisplayName || t.name, nick: t.name, color: t.color, alt: t.alternateColor, logo: t.logos?.[0]?.href || '' }));
-  });
+  }, { swr: true });
   TEAMS.sort((a, b) => a.name.localeCompare(b.name)); TM = {}; TBYID = {}; TEAMS.forEach(t => { TM[t.abbr] = t; TBYID[t.id] = t; });
   return TEAMS;
 }
@@ -381,7 +398,7 @@ async function loadCurrent() {
     const j = await getJSON(SITE + '/scoreboard'); const L = j.leagues?.[0] || {};
     const evs = j.events || L.events || [];
     return { year: j.season?.year ?? L.season?.year, type: j.season?.type ?? L.season?.type?.type ?? L.season?.type ?? 2, week: j.week?.number ?? L.week?.number, events: evs.map(parseEvent) };
-  });
+  }, { swr: true });
   NOW = d; if (typeof NOW.type === 'object') NOW.type = NOW.type.type || 2; return d;
 }
 async function loadWeek(year, type, week) {
@@ -405,7 +422,7 @@ async function loadStandings() {
       (en.stats || []).forEach(x => { if (x.type && x.summary != null && ['total', 'home', 'road', 'vsdiv', 'vsconf'].includes(x.type)) rec[x.type] = x.summary; else s[x.name] = x.value ?? x.displayValue; if (x.name === 'clincher') s.clincherD = x.displayValue; if (x.name === 'streak') s.streakD = x.displayValue; });
       out[a] = { w: num(s.wins) || 0, l: num(s.losses) || 0, t: num(s.ties) || 0, pf: num(s.pointsFor), pa: num(s.pointsAgainst), seed: num(s.playoffSeed), clinch: s.clincherD || (typeof s.clincher === 'string' ? s.clincher : ''), streak: s.streakD || '', elim: !!s.eliminatedDate, rec, divW: num(s.divisionWins), divL: num(s.divisionLosses) }; }); };
     walk(j); return out;
-  });
+  }, { swr: true });
   return STANDINGS;
 }
 // Team season stats (own + opponent) — keys "category.name"
@@ -416,7 +433,7 @@ async function loadTeamStats(id) {
     const flat = (cats, withRank) => { const o = {}, rk = {}; (cats || []).forEach(c => (c.stats || []).forEach(s => { const k = c.name + '.' + s.name; if (o[k] == null) { o[k] = num(s.value ?? s.displayValue); if (withRank && s.rank != null) rk[k] = num(s.rank); } })); return [o, rk]; };
     const [own] = flat(r.stats?.categories); const oc = Array.isArray(r.opponent) ? (r.opponent[0]?.categories ? r.opponent[0].categories : r.opponent) : r.opponent?.categories; const [opp, oppRank] = flat(oc, true);
     return { own, opp, oppRank, season: r.season?.year || r.requestedSeason?.year || null };
-  });
+  }, { swr: true });
   TSTATS[id] = d; return d;
 }
 async function loadLeague(onProg) { await loadTeams(); const r = await pool(TEAMS, 6, t => loadTeamStats(t.id), onProg); return r.filter(x => x && !x.__err).length; }
@@ -463,14 +480,14 @@ async function loadRoster(id) {
     const j = await getJSON(`${SITE}/teams/${id}/roster`); const out = [];
     (j.athletes || []).forEach(gr => (gr.items || []).forEach(p => out.push({ id: String(p.id), name: p.displayName || p.fullName, pos: p.position?.abbreviation || '', grp: gr.position || '', jersey: p.jersey || '', age: p.age, exp: p.experience?.years, college: p.college?.name || '', ht: p.displayHeight || '', wt: p.displayWeight || '', head: p.headshot?.href || '', status: p.status?.name || '', inj: (p.injuries || []).map(i => i.status).filter(Boolean)[0] || '' })));
     return out;
-  });
+  }, { swr: true });
 }
 async function loadDepth(id) {
   return cached('dc:' + id, H.depth, async () => {
     const j = await getJSON(`${SITE}/teams/${id}/depthcharts`); const out = { groups: [] };
     (j.depthchart || j.items || []).forEach(dc => { const g = { name: dc.name, slots: {} }; Object.entries(dc.positions || {}).forEach(([k, v]) => { g.slots[k] = { label: v.position?.abbreviation || k.toUpperCase(), ath: (v.athletes || []).map(a => ({ id: String(a.id), name: a.displayName || a.shortName, inj: (a.injuries || [])[0]?.status || '' })) }; }); out.groups.push(g); });
     return out;
-  });
+  }, { swr: true });
 }
 async function loadPlayer(pid) {
   return cached('ps:' + pid, H.pstats, async () => {
@@ -974,7 +991,29 @@ function scoreModel(rows, key) {
   return { n: R.length, brier, ll, acc, bins };
 }
 
+// Shared game context: injury report, depth charts, missing starters, QB1/backup/new-starter detection.
+// Used by the Matchup Simulator and by Pick'em AI predictions (one implementation). Mutates M; returns the game summary (or null).
+async function matchupContext(M, year, warn = []) {
+  let sum_ = null; if (M.eventId) sum_ = await loadSummary(M.eventId).catch(e => { warn.push('Game summary: ' + e.message); return null; });
+  const [dh, da] = await Promise.all([loadDepth(M.hid).catch(e => (warn.push('Depth chart ' + M.home + ': ' + e.message), null)), loadDepth(M.aid).catch(e => (warn.push('Depth chart ' + M.away + ': ' + e.message), null))]);
+  const injH = sum_?.inj.find(t => t.team === M.home)?.list || [], injA = sum_?.inj.find(t => t.team === M.away)?.list || [];
+  M.inj = { h: injH, a: injA }; M.miss = { h: missingStarters(dh, injH), a: missingStarters(da, injA) }; M.depth = { h: dh, a: da };
+  M.backupQB = {}; M.qbOutInj = {};
+  const career = ps => { let att = 0, cmp = 0, yds = 0, ints = 0; if (ps) Object.values(ps).forEach(y => { const p = y.passing; if (p) { att += p.passingAttempts || 0; cmp += p.completions || 0; yds += p.passingYards || 0; ints += p.interceptions || 0; } }); return { att, cmp: att ? cmp / att : .6, ypComp: cmp ? yds / cmp : 10, intR: att ? ints / att : .03 }; };
+  for (const [s, d] of [['h', dh], ['a', da]]) { const qs = (d?.groups || []).flatMap(g => g.slots.qb ? g.slots.qb.ath : []); const uniq = qs.filter((q, i) => qs.findIndex(x => x.id === q.id) === i); M.qbOutInj[s] = M.miss[s].some(x => x.slot === 'qb');
+    const bk = M.qbOutInj[s] ? uniq.find((q, i) => i > 0 && !OUT((M.inj[s].find(x => x.id === q.id) || {}).status)) : uniq[1];
+    const q1 = uniq.find(q => !OUT((M.inj[s].find(x => x.id === q.id) || {}).status) && !OUT(q.inj));
+    if (q1) { const ps1 = await loadPlayer(q1.id).catch(() => null); const teamAtt = TSTATS[s === 'h' ? M.hid : M.aid] ? rates(TSTATS[s === 'h' ? M.hid : M.aid].own).att || 0 : 0; const y1 = ps1?.[year]?.passing?.passingAttempts || 0;
+      M.qb1 = M.qb1 || {}; M.qb1[s] = { name: q1.name, id: q1.id, seasonAtt: y1, teamAtt };
+      if (ps1 && teamAtt > 60 && y1 < teamAtt * .5) { M.newQB = M.newQB || {}; M.newQB[s] = Object.assign({ name: q1.name, id: q1.id, starter: true }, career(ps1)); warn.push(`${s === 'h' ? M.home : M.away}: current QB1 ${q1.name} has thrown ${y1} of the team's ${teamAtt} passes this season, so the passing model uses his career numbers instead of the team's season averages.`); } }
+    if (bk) { const ps = await loadPlayer(bk.id).catch(() => null); M.backupQB[s] = Object.assign({ name: bk.name, id: bk.id }, career(ps)); } }
+  return sum_;
+}
+// Short human-readable list of what the context changes (for Pick'em cards)
+function contextNotes(M) { const n = []; ['a', 'h'].forEach(s => { const t = s === 'h' ? M.home : M.away; (M.miss?.[s] || []).filter(x => x.slot !== 'qb').slice(0, 3).forEach(x => n.push(`${t} ${x.label} out`)); if (M.qbOutInj?.[s] && M.backupQB?.[s]) n.push(`${t} QB ${M.backupQB[s].name} (starter out)`); else if (M.newQB?.[s]) n.push(`${t} QB ${M.newQB[s].name}`); }); return n; }
+
 // ================= GRIDIRON LAB — VIEWS =================
+const SKEL = '<div class="sk" style="height:22px;width:55%"></div><div class="sk"></div><div class="sk" style="width:85%"></div><div class="sk" style="height:90px;border-radius:14px;margin-top:14px"></div><div class="sk" style="height:90px;border-radius:14px"></div>';
 const ROUTES = [
   ['home', 'NFL Intelligence Center', 'Today’s research desk'], ['scores', 'Live Scores', 'Scores, standouts, scoring plays'], ['sim', 'Matchup Simulator', 'Monte Carlo game sims'], ['teams', 'Team Explorer', 'Efficiency, splits, history'], ['players', 'Player Explorer', 'Rosters & career stats'],
   ['qb', 'Quarterback Analysis', 'League QB table'], ['offense', 'Offensive Scheme', 'Tendencies from box data'], ['defense', 'Defensive Scheme', 'Pass rush & takeaways'], ['coaches', 'Coaching Intelligence', 'Coaching staff'],
@@ -984,7 +1023,7 @@ const ICON = { pickem: '<path d="M5 12l4 4 10-10" fill="none" stroke="currentCol
 let SIMST = LS.get('lastsim', null) ? { restored: true } : {};
 const FAV = Object.assign({ teams: [], players: [] }, LS.get('fav', {}));
 const saveFav = () => LS.set('fav', FAV);
-const busy = (el, msg) => { el.innerHTML = `<div class="card"><div>${esc(msg)}</div><div class="prog"><i id="pg"></i></div><div class="note" id="pgt"></div></div>`; };
+const busy = (el, msg) => { el.innerHTML = `<div class="card"><div class="note">${esc(msg)}</div><div class="sk" style="width:80%"></div><div class="sk" style="width:60%"></div><div class="prog"><i id="pg"></i></div><div class="note" id="pgt"></div></div>`; };
 const prog = (p, t) => { const i = $('pg'); if (i) i.style.width = Math.round(p * 100) + '%'; if (t != null && $('pgt')) $('pgt').textContent = t; };
 const teamSel = (id, val, label = 'Team') => `<select id="${id}" aria-label="${label}"><option value="">${label}…</option>${TEAMS.map(t => `<option value="${t.abbr}" ${t.abbr === val ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select>`;
 const errBox = (e, what) => `<div class="na"><b>Couldn’t load ${esc(what)}.</b> ${esc(e?.message || e)}<br>Check <a href="#data">Data Sources</a> — if every ESPN source is red, your browser is blocking cross-site requests; set a relay in Settings.</div>`;
@@ -1009,7 +1048,7 @@ function closeSheet() { $('sheet').classList.remove('on'); document.body.classLi
 async function route() {
   const r = (location.hash.slice(1) || 'home').split('-')[0]; const R = ROUTES.find(x => x[0] === r) || ROUTES[0]; $('ttl').textContent = R[1]; nav(); window.scrollTo(0, 0);
   const top = ['home', 'scores', 'pickem', 'sim', 'standings'].includes(R[0]); $('backBtn').style.display = top ? 'none' : 'grid'; $('menuBtn').style.display = top ? 'grid' : 'none';
-  const m = $('main'); m.innerHTML = '<p class="mut">Loading…</p>';
+  const m = $('main'); m.innerHTML = SKEL;
   try { await loadTeams(); } catch (e) { m.innerHTML = errBox(e, 'team list') + (r === 'data' ? '' : '<p><a href="#data">Open Data Sources</a></p>'); if (r !== 'data') return; }
   try { await (VIEWS[R[0]] || VIEWS.home)(m); } catch (e) { console.error(e); m.insertAdjacentHTML('beforeend', errBox(e, 'this section')); }
 }
@@ -1026,7 +1065,7 @@ VIEWS.home = async m => {
   ${cur.events.some(g => g.state === 'in') ? `<h2>Live now</h2><div id="homeLive">${cur.events.filter(g => g.state === 'in').map(scoreCard).join('')}</div><p class="note"><a href="#scores">All scores →</a></p>` : ''}
   <div class="scroll" style="display:flex;gap:6px;margin-top:8px;padding-bottom:4px">${ROUTES.slice(1).map(([k, t]) => `<a class="chip" style="flex:none" href="#${k}">${esc(t)}</a>`).join('')}</div>
   <h2>This week</h2><div class="card" id="wk">${cur.events.map(g => gameRow(g)).join('') || '<p class="mut">No games listed this week.</p>'}<p class="note">Market line: sportsbook via ESPN. Model line: ridge-SRS from this season’s scores ${tag('model')} (loads below).</p></div>
-  <h2>Games worth investigating ${tag('model')}</h2><div class="card" id="worth"><div class="note">Loading season results…</div><div class="prog"><i id="pg"></i></div></div>
+  <h2>Games worth investigating ${tag('model')}</h2><div class="card" id="worth"><div class="sk"></div><div class="sk" style="width:70%"></div><div class="prog"><i id="pg"></i></div></div>
   <h2>Misleading records ${tag('model')}</h2><div class="card" id="mislead">${st ? misleading(st) : '<p class="mut">Standings unavailable.</p>'}</div>
   <h2>Weather watch</h2><div class="card" id="wxw">${weatherWatch(cur.events)}</div>
   <h2>Injury watch</h2><div class="card" id="injw"><p class="note">Official game injury reports for this week’s ${cur.events.length} games (one request per game).</p><button class="sm" id="injBtn">Load injury reports</button></div>
@@ -1044,8 +1083,8 @@ VIEWS.home = async m => {
     const rows = cur.events.filter(g => !g.done).map(g => { const p = predGame(R, g.home, g.away, g.neutral); return { g, p, diff: g.line != null ? (-g.line) - p.spread : null }; });
     const dis = rows.filter(r => r.diff != null).sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff)).slice(0, 3), close = rows.slice().sort((a, b) => Math.abs(a.p.spread) - Math.abs(b.p.spread)).slice(0, 3);
     $('worth').innerHTML = `<h3>Biggest model-vs-market gaps</h3>${dis.map(r => `<div class="game"><div>${esc(r.g.away)} @ ${esc(r.g.home)}<div class="note">Market ${r.g.home} ${sgn(r.g.line)} · Model ${r.g.home} ${sgn(-r.p.spread)}</div></div><b class="${Math.abs(r.diff) > 3 ? 'warn' : ''}">${f1(Math.abs(r.diff))} pts</b></div>`).join('') || '<p class="mut">No market lines posted.</p>'}
-    ${(() => { const al = cur.events.filter(g => !g.done && g.line != null && PK.ai[g.id]?.m === 'sim').map(g => ({ g, sim: PK.ai[g.id].hs - PK.ai[g.id].as, mk: -g.line })).filter(x => Math.abs(x.sim - x.mk) >= 3).sort((a, b) => Math.abs(b.sim - b.mk) - Math.abs(a.sim - a.mk));
-      if (!cur.events.some(g => PK.ai[g.id]?.m === 'sim')) return `<h3>Upset alerts</h3><p class="note">Open <a href="#pickem">Pick’em</a> once to run the simulator on this week’s games; games where it disagrees with Vegas by 3+ points will appear here with reasons.</p>`;
+    ${(() => { const al = cur.events.filter(g => !g.done && g.line != null && /^sim/.test(PK.ai[g.id]?.m || '')).map(g => ({ g, sim: PK.ai[g.id].hs - PK.ai[g.id].as, mk: -g.line })).filter(x => Math.abs(x.sim - x.mk) >= 3).sort((a, b) => Math.abs(b.sim - b.mk) - Math.abs(a.sim - a.mk));
+      if (!cur.events.some(g => /^sim/.test(PK.ai[g.id]?.m || ''))) return `<h3>Upset alerts</h3><p class="note">Open <a href="#pickem">Pick’em</a> once to run the simulator on this week’s games; games where it disagrees with Vegas by 3+ points will appear here with reasons.</p>`;
       return `<h3>Upset alerts (simulator vs Vegas, 3+ pts)</h3>${al.map(x => `<div class="game" style="grid-template-columns:1fr"><div><b>${esc(x.g.away)} @ ${esc(x.g.home)}</b> — simulator ${esc(x.g.home)} ${sgn(-x.sim)}, Vegas ${esc(x.g.home)} ${sgn(x.g.line)} (${f1(Math.abs(x.sim - x.mk))} pts toward ${esc(x.sim > x.mk ? x.g.home : x.g.away)})${TSTATS[x.g.hid] && TSTATS[x.g.aid] ? mismatches({ aid: x.g.aid, hid: x.g.hid, away: x.g.away, home: x.g.home }, 2) : ''}</div></div>`).join('') || '<p class="mut">No 3+ point disagreements this week.</p>'}`; })()}
     <h3>Closest on paper</h3>${close.map(r => `<div class="game"><div>${esc(r.g.away)} @ ${esc(r.g.home)}</div><b>${pc(r.p.p, 0)} home</b></div>`).join('')}
     <p class="note">The score-only model is a baseline, not a pick — it ignores injuries, weather and matchups. Run the full simulator for those. Season results: ${games.filter(g => g.done).length} games ${games.errs ? `· <span class="warn">${games.errs} weeks failed to load</span>` : ''}.</p>`;
@@ -1110,21 +1149,7 @@ async function runMatchup(M, n, seed) {
     step(.3, 'Standings & season results'); await loadStandings().catch(e => warn.push('Standings: ' + e.message));
     const year = NOW.year || new Date().getFullYear(); const season = await loadSeason(year).catch(e => { warn.push('Season results: ' + e.message); return []; });
     await nvLoad(['meta', 'teams', 'qbs', 'refs']);
-    let sum_ = null; if (M.eventId) { step(.4, 'Injury report & lines'); sum_ = await loadSummary(M.eventId).catch(e => { warn.push('Game summary: ' + e.message); return null; }); }
-    step(.45, 'Depth charts & rosters'); const [dh, da, rh, ra] = await Promise.all([loadDepth(M.hid).catch(e => (warn.push('Depth chart ' + M.home + ': ' + e.message), null)), loadDepth(M.aid).catch(e => (warn.push('Depth chart ' + M.away + ': ' + e.message), null)), loadRoster(M.hid).catch(() => []), loadRoster(M.aid).catch(() => [])]);
-    const injH = sum_?.inj.find(t => t.team === M.home)?.list || [], injA = sum_?.inj.find(t => t.team === M.away)?.list || [];
-    M.inj = { h: injH, a: injA }; M.miss = { h: missingStarters(dh, injH), a: missingStarters(da, injA) }; M.depth = { h: dh, a: da };
-    // QBs (starter + backup) from depth chart
-    M.backupQB = {}; M.qbOutInj = {};
-    for (const [s, d] of [['h', dh], ['a', da]]) { const qs = (d?.groups || []).flatMap(g => g.slots.qb ? g.slots.qb.ath : []); const uniq = qs.filter((q, i) => qs.findIndex(x => x.id === q.id) === i); M.qbOutInj[s] = M.miss[s].some(x => x.slot === 'qb');
-      const bk = M.qbOutInj[s] ? uniq.find((q, i) => i > 0 && !OUT((M.inj[s].find(x => x.id === q.id) || {}).status)) : uniq[1];
-      const q1 = uniq.find(q => !OUT((M.inj[s].find(x => x.id === q.id) || {}).status) && !OUT(q.inj));
-      if (q1) { const ps1 = await loadPlayer(q1.id).catch(() => null); const teamAtt = rates(TSTATS[s === 'h' ? M.hid : M.aid].own).att || 0; const y1 = ps1?.[year]?.passing?.passingAttempts || 0;
-        M.qb1 = M.qb1 || {}; M.qb1[s] = { name: q1.name, id: q1.id, seasonAtt: y1, teamAtt };
-        if (ps1 && teamAtt > 60 && y1 < teamAtt * .5) { let att = 0, cmp = 0, yds = 0, ints = 0; Object.values(ps1).forEach(y => { const p = y.passing; if (p) { att += p.passingAttempts || 0; cmp += p.completions || 0; yds += p.passingYards || 0; ints += p.interceptions || 0; } });
-          M.newQB = M.newQB || {}; M.newQB[s] = { name: q1.name, id: q1.id, att, cmp: att ? cmp / att : .6, ypComp: cmp ? yds / cmp : 10, intR: att ? ints / att : .03, starter: true }; warn.push(`${s === 'h' ? M.home : M.away}: current QB1 ${q1.name} has thrown ${y1} of the team's ${teamAtt} passes this season, so the passing model uses his career numbers instead of the team's season averages.`); } }
-      if (bk) { const ps = await loadPlayer(bk.id).catch(() => null); let att = 0, cmp = 0, yds = 0, ints = 0; if (ps) Object.values(ps).forEach(y => { const p = y.passing; if (p) { att += p.passingAttempts || 0; cmp += p.completions || 0; yds += p.passingYards || 0; ints += p.interceptions || 0; } });
-        M.backupQB[s] = { name: bk.name, id: bk.id, att, cmp: att ? cmp / att : .6, ypComp: cmp ? yds / cmp : 10, intR: att ? ints / att : .03 }; } }
+    step(.4, 'Injury report, depth charts & QBs'); const [sum_, rh, ra] = await Promise.all([matchupContext(M, year, warn), loadRoster(M.hid).catch(() => []), loadRoster(M.aid).catch(() => [])]); const dh = M.depth.h, da = M.depth.a;
     step(.55, 'Player stats'); const skill = [...rh, ...ra].filter(p => ['QB', 'RB', 'FB', 'WR', 'TE'].includes(p.pos)); const pst = {}; const pr = await pool(skill, 6, p => loadPlayer(p.id), p => step(.55 + p * .2, 'Player stats ' + Math.round(p * 100) + '%')); skill.forEach((p, i) => { if (pr[i] && !pr[i].__err) pst[p.id] = pr[i]; });
     if (skill.length && Object.keys(pst).length < skill.length * .5) warn.push(`Player stats loaded for ${Object.keys(pst).length}/${skill.length} skill players`);
     // venue, weather, travel, rest
@@ -1436,7 +1461,7 @@ VIEWS.players = async m => {
   $('pq').oninput = draw; drawCmp(); if (pre) $('pt').onchange({ target: { value: pre } });
 };
 async function playerSheet(id) {
-  $('sheetIn').innerHTML = '<p class="mut">Loading…</p>'; showSheet('Player');
+  $('sheetIn').innerHTML = SKEL; showSheet('Player');
   let p = null; for (const k of Object.keys(MEM)) if (k.startsWith('ro:')) { const f = MEM[k].d.find(x => x.id === id); if (f) { p = f; break; } }
   try { const st = await loadPlayer(id); const years = Object.keys(st).sort().reverse();
     const tbl = (c, ks, ls) => { const ys = years.filter(y => st[y][c]); if (!ys.length) return ''; return `<h3>${c}</h3><div class="scroll"><table><thead><tr><th>Season</th>${ls.map(l => `<th>${l}</th>`).join('')}</tr></thead><tbody>${ys.map(y => `<tr><td>${y}</td>${ks.map(k => `<td>${f1(st[y][c][k], /Pct|yardsPer|Rating|QBR/.test(k) ? 1 : 0)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`; };
@@ -1718,7 +1743,7 @@ VIEWS.scores = async m => {
   await draw(true);
 };
 async function gameSheet(g) {
-  if (!g) return; $('sheetIn').innerHTML = '<p class="mut">Loading game…</p>'; showSheet(`${g.away} @ ${g.home}`);
+  if (!g) return; $('sheetIn').innerHTML = SKEL; showSheet(`${g.away} @ ${g.home}`);
   try { if (g.state === 'pre' && g.leaders?.length) { const ros = await Promise.all([g.hid, g.aid].map(id => loadRoster(id).catch(() => null))); if (ros.every(Boolean)) { const ids = new Set(ros.flat().map(p => p.id)); g.leaders.forEach(l => { if (l.id) l.gone = !ids.has(l.id); }); } }
     const d = await loadGame(g.id, g.state === 'in'); const so = standouts(d.players); const qs = d.lines; const nq = Math.max(0, ...qs.map(x => x.qs.length));
     const order = [qs.find(x => !x.home), qs.find(x => x.home)].filter(Boolean);
@@ -1785,14 +1810,19 @@ async function liveSimRun(g) {
 // ---------- boot ----------
 $('menuBtn').onclick = openSheet; $('refBtn').onclick = () => { STC.po = null; refreshLive(); }; $('backBtn').onclick = () => { if (history.length > 1) history.back(); else location.hash = 'home'; }; $('sheet').onclick = e => { if (e.target.id === 'sheet') closeSheet(); };
 window.addEventListener('hashchange', route); updNet();
-loadCurrent().catch(() => {}).finally(route);
+// Warm the cache in idle time after the first screen is up, so other tabs open instantly
+function prefetchIdle() { const run = async () => { try { await loadTeams(); await loadStandings().catch(() => {}); const c = await loadCurrent().catch(() => null); await loadLeague().catch(() => {}); if (c?.year) await loadSeason(c.year).catch(() => {}); } catch (e) {} };
+  (window.requestIdleCallback || (f => setTimeout(f, 1500)))(() => run(), { timeout: 5000 }); }
+loadCurrent().catch(() => {}).finally(() => Promise.resolve(route()).finally(() => setTimeout(prefetchIdle, 1200)));
 // Update checker: compare this page's version with the copy on the server
 async function checkUpdate() { try { const r = await fetch(location.pathname + '?vcheck=' + Date.now(), { cache: 'no-store' }); if (!r.ok) return; const t = await r.text(); const m = t.match(/const VERSION = "([^"]+)"/); if (m && m[1] !== VERSION && !$('updBar')) { const d = document.createElement('div'); d.id = 'updBar'; d.style.cssText = 'position:fixed;left:12px;right:12px;bottom:calc(66px + env(safe-area-inset-bottom));z-index:45;background:var(--acc);color:#02101f;border-radius:12px;padding:12px 14px;font-weight:700;display:flex;justify-content:space-between;align-items:center;gap:10px;box-shadow:0 6px 20px #0008'; d.innerHTML = `<span>New version ${esc(m[1].split(' ')[0])} available</span><button class="sm" style="background:#02101f;color:#fff;border:0">Update</button>`; d.querySelector('button').onclick = () => { location.href = location.pathname + '?v=' + Date.now() + location.hash; }; document.body.appendChild(d); } } catch (e) {} }
 setTimeout(checkUpdate, 4000); document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(); });
 
 // ================= GRIDIRON LAB — SEASON PREDICTOR / PICK'EM =================
+const PKO = { hint: LS.get('pk:hint', true), incAI: LS.get('pk:incAI', true), conf: LS.get('pk:conf', false), atsOn: LS.get('pk:atsOn', false) };
+const PKATS = LS.get('pk:ats', {}); const pkSaveAts = () => LS.set('pk:ats', PKATS);
 const PK = { picks: LS.get('pk:picks', {}), ai: LS.get('pk:ai', {}), scen: null, bracket: LS.get('pk:bracket', {}), mode: LS.get('pk:mode', 'C'), tab: LS.get('pk:tab', 'picks'), week: null, games: null, mcCache: {}, aiBusy: false };
-const pkSave = () => { LS.set('pk:picks', PK.picks); };
+const pkSave = () => { LS.set('pk:picks', PK.picks); if (window.onPicksChanged) window.onPicksChanged(); };
 const pkLocked = g => g.done || g.state === 'in' || g.state === 'post' || new Date(g.date).getTime() <= Date.now();
 const pkWinner = g => !g.done ? null : g.hs > g.as ? g.home : g.as > g.hs ? g.away : 'TIE';
 const pkPickOf = g => (PK.scen && PK.scen[g.id]) || PK.picks[g.id]?.team || null;
@@ -1822,18 +1852,21 @@ function pkWalkForward() {
 async function pkComputeAI(onProg, force) {
   if (PK.aiBusy) return; PK.aiBusy = true;
   try { await loadLeague(); computeLeague();
-    const todo = PK.games.filter(g => !pkLocked(g) && g.hid && g.aid && TSTATS[g.hid] && TSTATS[g.aid] && (force || !PK.ai[g.id] || PK.ai[g.id].m !== 'sim' || Date.now() - PK.ai[g.id].t > 864e5));
-    for (let i = 0; i < todo.length; i++) { const g = todo[i];
-      const M = { hid: g.hid, aid: g.aid, home: g.home, away: g.away, neutral: g.neutral, indoor: true, miss: { h: [], a: [] }, backupQB: {}, qbOutInj: {} };
+    const todo = PK.games.filter(g => !pkLocked(g) && g.hid && g.aid && TSTATS[g.hid] && TSTATS[g.aid] && (force || !PK.ai[g.id] || !/^sim/.test(PK.ai[g.id].m || '') || Date.now() - PK.ai[g.id].t > 864e5 || (g.week <= PK.curWeek + 1 && PK.ai[g.id].m === 'sim')));
+    // injury/QB context for this week and next (one shared implementation with the Matchup Simulator)
+    const Ms = todo.map(g => ({ eventId: g.id, hid: g.hid, aid: g.aid, home: g.home, away: g.away, neutral: g.neutral, indoor: true, miss: { h: [], a: [] }, backupQB: {}, qbOutInj: {} }));
+    const near = todo.map(g => g.week >= PK.curWeek && g.week <= PK.curWeek + 1);
+    await pool(Ms.map((M, i) => [M, i]).filter(([, i]) => near[i]), 4, async ([M]) => { try { await matchupContext(M, PK.year); M._ctx = true; } catch (e) {} });
+    for (let i = 0; i < todo.length; i++) { const g = todo[i]; const M = Ms[i];
       const r = await runSim(buildConfig(M), 1500, 1000 + i); let hw = 0, tie = 0, hs = 0, as = 0; for (let k = 0; k < r.n; k++) { const d = r.home.pts[k] - r.away.pts[k]; if (d > 0) hw++; else if (d === 0) tie++; hs += r.home.pts[k]; as += r.away.pts[k]; }
-      PK.ai[g.id] = { p: (hw + tie / 2) / r.n, hs: hs / r.n, as: as / r.n, t: Date.now(), m: 'sim' }; onProg && onProg((i + 1) / todo.length); }
+      PK.ai[g.id] = { p: (hw + tie / 2) / r.n, hs: hs / r.n, as: as / r.n, t: Date.now(), m: M._ctx ? 'sim+inj' : 'sim', inj: M._ctx ? contextNotes(M) : undefined }; onProg && onProg((i + 1) / todo.length); }
     LS.set('pk:ai', PK.ai); PK.mcCache = {};
   } finally { PK.aiBusy = false; }
 }
 // Outcome used for deterministic projected standings: actual → pick/scenario → AI favorite
 function pkProjOutcome(g, useAIfill = true) { if (g.done) return g.hs > g.as ? 1 : g.hs < g.as ? 0 : .5; if (g.cancelled) return null; const p = pkPickOf(g); if (p) return p === g.home ? 1 : 0; return useAIfill ? (pkAIp(g) >= .5 ? 1 : 0) : null; }
 function pkGrade() { // all graded picks with metadata
-  return PK.games.filter(g => g.done && PK.picks[g.id]).map(g => { const w = pkWinner(g), u = PK.picks[g.id].team, ai = pkAIpick(g); return { g, w, u, ai, ok: w === 'TIE' ? null : u === w, aiOk: w === 'TIE' ? null : ai === w, conf: Math.max(pkAIp(g), 1 - pkAIp(g)) }; });
+  return PK.games.filter(g => g.done && PK.picks[g.id] && (PKO.incAI || PK.picks[g.id].src !== 'ai')).map(g => { const w = pkWinner(g), u = PK.picks[g.id].team, ai = pkAIpick(g); return { g, w, u, ai, ok: w === 'TIE' ? null : u === w, aiOk: w === 'TIE' ? null : ai === w, conf: Math.max(pkAIp(g), 1 - pkAIp(g)) }; });
 }
 async function pkMC(mode, track) {
   const key = mode + '|' + JSON.stringify(PK.picks).length + '|' + JSON.stringify(PK.scen || {}) + '|' + PK.games.filter(g => g.done).length + '|' + Object.keys(PK.ai).length + '|' + JSON.stringify(PK.picks).slice(-60);
@@ -1852,24 +1885,29 @@ VIEWS.pickem = async m => {
   m.innerHTML = '<div class="sk"></div><div class="sk" style="width:70%"></div><div class="prog"><i id="pg"></i></div>';
   try { await pkData(p => prog(p)); } catch (e) { m.innerHTML = errBox(e, 'the schedule'); return; }
   pkRender(m);
-  if (!PK.aiBusy && PK.games.some(g => !pkLocked(g) && (!PK.ai[g.id] || PK.ai[g.id].m !== 'sim' || Date.now() - PK.ai[g.id].t > 864e5))) { const s = $('pkAI'); pkComputeAI(p => { if ($('pkAI')) $('pkAI').innerHTML = `Updating AI predictions… ${Math.round(p * 100)}%`; }).then(() => { if (location.hash.startsWith('#pickem')) pkRender(m); }); }
+  if (!PK.aiBusy && PK.games.some(g => !pkLocked(g) && (!PK.ai[g.id] || !/^sim/.test(PK.ai[g.id].m || '') || Date.now() - PK.ai[g.id].t > 864e5 || (g.week <= PK.curWeek + 1 && PK.ai[g.id].m === 'sim')))) { const s = $('pkAI'); pkComputeAI(p => { if ($('pkAI')) $('pkAI').innerHTML = `Updating AI predictions… ${Math.round(p * 100)}%`; }).then(() => { if (location.hash.startsWith('#pickem')) pkRender(m); }); }
 };
 function pkRender(m) {
   m = m || $('main');
   const scen = PK.scen ? `<div class="card" style="border-color:var(--warn);background:#ffb02012;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px"><span><b class="warn">What-if mode</b><span class="note"> · ${Object.keys(PK.scen).length} hypothetical results · not saved to your picks</span></span><span class="row" style="flex-wrap:nowrap"><button class="sm" onclick="PK.scen={};PK.mcCache={};pkRender()">Reset</button><button class="sm" onclick="PK.scen=null;PK.mcCache={};pkRender()">Exit</button></span></div>` : '';
   m.innerHTML = `<div class="scroll" style="display:flex;gap:6px;padding-bottom:4px">${pkTabs.map(([k, l]) => `<button class="chip ${PK.tab === k ? 'on' : ''}" style="flex:none" data-pt="${k}">${l}</button>`).join('')}</div>${scen}<div id="pkAI" class="note"></div><div id="pkBody"></div>`;
   m.querySelectorAll('[data-pt]').forEach(b => b.onclick = () => { PK.tab = b.dataset.pt; LS.set('pk:tab', PK.tab); pkRender(m); });
-  const B = $('pkBody'); ({ picks: pkPicksTab, stats: pkStatsTab, stand: pkStandTab, po: pkPoTab, bracket: pkBracketTab, report: pkReportTab, ai: pkAITab }[PK.tab] || pkPicksTab)(B);
+  const B = $('pkBody'); (Object.assign({ picks: pkPicksTab, stats: pkStatsTab, stand: pkStandTab, po: pkPoTab, bracket: pkBracketTab, report: pkReportTab, ai: pkAITab }, window.PK_TABS || {})[PK.tab] || pkPicksTab)(B);
 }
 // ----- Picks -----
 function pkCard(g) {
   const lock = pkLocked(g), pick = pkPickOf(g), w = pkWinner(g), ai = PK.ai[g.id], p = pkAIp(g), aiPick = p >= .5 ? g.home : g.away; const st = STANDINGS || {};
   const status = g.done ? (PK.picks[g.id] ? (w === 'TIE' ? '<span class="badge">PUSH</span>' : PK.picks[g.id].team === w ? '<span class="badge" style="background:#2fd27f22;color:var(--good)">✓ CORRECT</span>' : '<span class="badge" style="background:#ff5c5c22;color:var(--bad)">✗ WRONG</span>') : '<span class="note">Final · not picked</span>') : g.state === 'in' ? '<span class="badge" style="background:#ff5c5c22;color:var(--bad)">LIVE · LOCKED</span>' : lock ? '<span class="badge">🔒 LOCKED</span>' : g.postponed ? '<span class="badge warn">POSTPONED</span>' : '';
-  const btn = (a, home) => { const t = TM[a] || {}; const sel = pick === a, won = w === a; const editable = !lock || (PK.scen && !g.done);
-    return `<button data-pick="${esc(g.id)}|${esc(a)}" ${editable ? '' : 'disabled'} style="flex:1;display:flex;align-items:center;gap:8px;padding:10px;border-radius:12px;opacity:${lock && !sel && !won ? .7 : 1};border:2px solid ${sel ? (g.done ? (won ? 'var(--good)' : 'var(--bad)') : hex(t.color)) : 'var(--line2)'};background:${sel ? hex(t.color) + '33' : 'var(--s2)'};text-align:left">${logo(a)}<span style="display:flex;flex-direction:column;line-height:1.2"><b>${esc(a)}${g.done ? ' ' + (home ? g.hs : g.as) : ''}</b><span class="note" style="font-weight:500">${st[a] ? recOf(st[a]) : ''} · ${home ? 'home' : 'away'}</span></span>${sel ? '<span style="margin-left:auto">✓</span>' : ''}</button>`; };
+  const showAI = PKO.hint || pick || lock;
+  const btn = (a, home) => { const t = TM[a] || {}; const sel = pick === a, won = w === a; const editable = !lock || (PK.scen && !g.done); const isAI = aiPick === a;
+    const ring = sel ? (g.done ? (won ? 'var(--good)' : 'var(--bad)') : hex(t.color)) : 'var(--line2)';
+    return `<button data-pick="${esc(g.id)}|${esc(a)}" ${editable ? '' : 'disabled'} aria-pressed="${sel}" style="flex:1;display:flex;flex-direction:column;align-items:stretch;gap:4px;padding:10px;border-radius:14px;min-height:78px;opacity:${lock && !sel && !won ? .65 : 1};border:2px solid ${ring};background:${sel ? hex(t.color) + '40' : 'var(--s2)'};text-align:left">
+     <span style="display:flex;align-items:center;gap:6px">${logo(a)}<b style="font-size:16px">${esc(a)}</b>${g.done ? `<b style="margin-left:auto;font-size:18px">${home ? g.hs : g.as}</b>` : ''}</span>
+     <span class="note" style="font-weight:500">${st[a] ? recOf(st[a]) : ''} · ${home ? 'home' : 'away'}</span>
+     <span style="display:flex;justify-content:space-between;align-items:center;font-size:11.5px;font-weight:750;min-height:16px"><span style="color:${sel ? 'var(--ink)' : 'var(--dim)'}">${sel ? (PK.scen && PK.scen[g.id] ? 'WHAT-IF ✓' : PK.picks[g.id]?.src === 'ai' ? 'PICKED (AI fill) ✓' : 'YOUR PICK ✓') : editable ? 'Tap to pick' : ''}</span>${showAI && isAI ? `<span style="color:var(--warn)">AI ${pc(Math.max(p, 1 - p), 0)}</span>` : ''}</span></button>`; };
   return `<div class="card" style="padding:10px 12px"><div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px"><span class="note">${new Date(g.date).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}${pkPrime(g) ? ' · <b>Primetime</b>' : ''}${DIV_OF[g.home] === DIV_OF[g.away] ? ' · Division' : ''}</span>${status}</div>
-   <div style="display:flex;gap:8px">${btn(g.away, false)}${btn(g.home, true)}</div>
-   <div class="note" style="margin-top:6px">AI: <b style="color:var(--ink)">${esc(aiPick)}</b> ${pc(Math.max(p, 1 - p), 0)}${ai ? ` · projected ${esc(g.away)} ${f1(ai.as, 0)}–${f1(ai.hs, 0)} ${esc(g.home)}` : ''} <span class="note">(${ai?.m === 'sim' ? 'simulator' : 'score rating'})</span>${g.line != null ? ` · line ${esc(g.home)} ${sgn(g.line)}` : ''} · <a href="javascript:void 0" data-det="${esc(g.id)}">Details</a></div><div id="det-${esc(g.id)}"></div></div>`;
+   <div style="display:flex;gap:8px">${btn(g.away, false)}${btn(g.home, true)}</div>${pkConfRow(g, lock)}${pkAtsRow(g, lock)}
+   <div class="note" style="margin-top:6px">${showAI ? `AI: <b style="color:var(--ink)">${esc(aiPick)}</b> ${pc(Math.max(p, 1 - p), 0)}${ai ? ` · projected ${esc(g.away)} ${f1(ai.as, 0)}–${f1(ai.hs, 0)} ${esc(g.home)}` : ''} <span class="note">(${ai?.m === 'sim+inj' ? 'simulator + injuries' : ai?.m === 'sim' ? 'simulator' : 'score rating'})</span>${g.line != null ? ` · line ${esc(g.home)} ${sgn(g.line)}` : ''} · ` : 'AI hidden until you pick · '}<a href="javascript:void 0" data-det="${esc(g.id)}">Details</a></div>${showAI && ai?.inj?.length ? `<div class="note" style="margin-top:3px">🩹 AI accounts for: ${ai.inj.map(esc).join(' · ')}</div>` : ''}<div id="det-${esc(g.id)}"></div></div>`;
 }
 function pkPicksTab(B) {
   const weeks = [...new Set(PK.games.map(g => g.week))].sort((a, b) => a - b); const w = PK.week; const wg = PK.games.filter(g => g.week === w).sort((a, b) => new Date(a.date) - new Date(b.date));
@@ -1877,16 +1915,30 @@ function pkPicksTab(B) {
   const gr = pkGrade(); const ok = gr.filter(x => x.ok === true).length, bad = gr.filter(x => x.ok === false).length;
   B.innerHTML = `<div class="row" style="justify-content:space-between;flex-wrap:nowrap;margin:6px 0"><button class="sm" id="pkPrev" ${w <= weeks[0] ? 'disabled' : ''}>‹</button><div style="text-align:center"><b>Week ${w}</b><div class="note">${w < PK.curWeek ? 'Completed' : w === PK.curWeek ? 'This week' : 'Upcoming'}</div></div><button class="sm" id="pkNext" ${w >= weeks[weeks.length - 1] ? 'disabled' : ''}>›</button></div>
    <div class="kpis"><div class="kpi"><span>This week picked</span><b>${wPicked.length}/${wg.length}</b><div class="bar" style="margin-top:4px"><i style="width:${wg.length ? wPicked.length / wg.length * 100 : 0}%"></i></div></div><div class="kpi"><span>Season remaining picked</span><b>${picked.length}/${open.length}</b><div class="bar" style="margin-top:4px"><i style="width:${open.length ? picked.length / open.length * 100 : 0}%"></i></div></div><div class="kpi"><span>Your record</span><b>${ok}-${bad}</b><span>${ok + bad ? pc(ok / (ok + bad), 0) : '—'}</span></div></div>
-   <div class="row" style="margin:8px 0"><button class="sm" id="pkFill" ${wOpen.some(g => !PK.picks[g.id]) ? '' : 'disabled'}>Fill week with AI picks</button><button class="sm" id="pkFillAll">Fill all open games with AI</button><button class="sm" id="pkWhat">${PK.scen ? 'In what-if mode' : 'What-if mode'}</button></div>
+   ${pkHeaderExtra(w)}
+   <div class="scroll" style="display:flex;gap:5px;margin:8px 0 4px">${weeks.map(x => { const n = PK.games.filter(g => g.week === x), k = n.filter(g => PK.picks[g.id]).length; return `<button class="chip ${x === w ? 'on' : ''}" style="flex:none;min-width:46px;justify-content:center" data-wk="${x}">${x}${k === n.length && n.length ? ' ✓' : ''}</button>`; }).join('')}</div>
+   <div class="card" style="padding:10px 12px"><div class="note"><b style="color:var(--ink)">How to pick:</b> tap the team you think wins. Tap it again to clear. Picks save automatically and lock at kickoff.</div>
+    <div class="row" style="margin-top:8px"><label class="row note" style="gap:6px"><input type="checkbox" id="pkHint" style="min-height:auto;width:22px;height:22px" ${PKO.hint ? 'checked' : ''}> Show AI picks before I pick</label></div>
+    <div class="row" style="margin-top:4px;gap:14px"><label class="row note" style="gap:6px"><input type="checkbox" id="pkConfOn" style="min-height:auto;width:22px;height:22px" ${PKO.conf ? 'checked' : ''}> Confidence points</label><label class="row note" style="gap:6px"><input type="checkbox" id="pkAtsOn" style="min-height:auto;width:22px;height:22px" ${PKO.atsOn ? 'checked' : ''}> Also pick vs the spread</label></div>
+    ${PKO.conf ? '<div class="note" style="margin-top:4px">Rank each pick 1 to ' + wg.length + ' (higher = more sure). A correct pick scores its number. Picking a number already used swaps it with that game.</div>' : ''}
+    <div class="row" style="margin-top:6px"><button class="sm" id="pkFill" ${wOpen.some(g => !PK.picks[g.id]) ? '' : 'disabled'}>Fill this week’s blanks with AI</button><button class="sm" id="pkFillAll">Fill all blanks with AI</button><button class="sm" id="pkClear" ${Object.values(PK.picks).some(x => x.src === 'ai') ? '' : 'disabled'}>Clear AI-filled picks</button><button class="sm" id="pkWhat">${PK.scen ? 'In what-if mode' : 'What-if mode'}</button></div></div>
    ${wg.map(pkCard).join('') || '<p class="mut">No games this week.</p>'}
    <p class="note">Picks save on this phone automatically and lock at kickoff. Finals are graded from ESPN results ${metaTag(`wk:${PK.year}:2:${w}`) || tag('live')}. AI picks are saved before kickoff so they’re graded fairly.</p>`;
   $('pkPrev').onclick = () => { PK.week = weeks[weeks.indexOf(w) - 1]; pkRender(); }; $('pkNext').onclick = () => { PK.week = weeks[weeks.indexOf(w) + 1]; pkRender(); };
-  $('pkFill').onclick = () => { wOpen.forEach(g => { if (!PK.picks[g.id]) PK.picks[g.id] = { team: pkAIpick(g), t: Date.now() }; }); pkSave(); PK.mcCache = {}; pkRender(); };
-  $('pkFillAll').onclick = () => { open.forEach(g => { if (!PK.picks[g.id]) PK.picks[g.id] = { team: pkAIpick(g), t: Date.now() }; }); pkSave(); PK.mcCache = {}; toast('Filled every open game with the AI pick — change any you disagree with'); pkRender(); };
+  $('pkFill').onclick = () => { wOpen.forEach(g => { if (!PK.picks[g.id]) PK.picks[g.id] = { team: pkAIpick(g), t: Date.now(), src: 'ai' }; }); if (PKO.conf) pkConfFillWeek(w); pkSave(); PK.mcCache = {}; pkRender(); };
+  $('pkFillAll').onclick = () => { open.forEach(g => { if (!PK.picks[g.id]) PK.picks[g.id] = { team: pkAIpick(g), t: Date.now(), src: 'ai' }; }); if (PKO.conf) [...new Set(open.map(g => g.week))].forEach(pkConfFillWeek); pkSave(); PK.mcCache = {}; toast('Filled your blank games with the AI pick — tap any team to change it'); pkRender(); };
+  $('pkClear').onclick = () => { let n = 0; Object.keys(PK.picks).forEach(id => { const g = PK.games.find(x => x.id === id); if (PK.picks[id].src === 'ai' && g && !pkLocked(g)) { delete PK.picks[id]; n++; } }); pkSave(); PK.mcCache = {}; toast(`Cleared ${n} AI-filled picks (locked games keep theirs)`); pkRender(); };
+  $('pkHint').onchange = e => { PKO.hint = e.target.checked; LS.set('pk:hint', PKO.hint); pkRender(); };
+  $('pkConfOn').onchange = e => { PKO.conf = e.target.checked; LS.set('pk:conf', PKO.conf); if (PKO.conf) pkConfFillWeek(w); pkRender(); };
+  $('pkAtsOn').onchange = e => { PKO.atsOn = e.target.checked; LS.set('pk:atsOn', PKO.atsOn); pkRender(); };
+  B.querySelectorAll('[data-conf]').forEach(sel => sel.onchange = () => { pkConfSet(sel.dataset.conf, +sel.value); pkRender(); });
+  B.querySelectorAll('[data-ats]').forEach(b => b.onclick = () => { const [id, team] = b.dataset.ats.split('|'); const g = PK.games.find(x => x.id === id); if (!g || pkLocked(g)) return toast('Locked — this game has started'); if (PKATS[id] === team) delete PKATS[id]; else PKATS[id] = team; pkSaveAts(); pkRender(); });
+  B.querySelectorAll('[data-wk]').forEach(b => b.onclick = () => { PK.week = +b.dataset.wk; pkRender(); });
+  const on = B.querySelector('[data-wk].on'); if (on) { const sc = on.parentElement; sc.scrollLeft = on.offsetLeft - sc.clientWidth / 2 + on.clientWidth / 2; }
   $('pkWhat').onclick = () => { if (!PK.scen) { PK.scen = {}; PK.mcCache = {}; } pkRender(); };
   B.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => { const [id, team] = b.dataset.pick.split('|'); const g = PK.games.find(x => x.id === id); if (!g) return;
     if (PK.scen) { if (g.done) return; PK.scen[id] = PK.scen[id] === team ? undefined : team; if (!PK.scen[id]) delete PK.scen[id]; }
-    else { if (pkLocked(g)) return toast('Locked — this game has started'); if (PK.picks[id]?.team === team) delete PK.picks[id]; else PK.picks[id] = { team, t: Date.now() }; pkSave(); }
+    else { if (pkLocked(g)) return toast('Locked — this game has started'); if (PK.picks[id]?.team === team && PK.picks[id]?.src !== 'ai') delete PK.picks[id]; else { const old = PK.picks[id]; PK.picks[id] = { team, t: Date.now(), src: 'me' }; if (old?.c) PK.picks[id].c = old.c; else if (PKO.conf) pkConfAuto(g); } pkSave(); }
     PK.mcCache = {}; pkRender(); });
   B.querySelectorAll('[data-det]').forEach(a => a.onclick = () => pkDetails(PK.games.find(g => g.id === a.dataset.det)));
 }
@@ -1909,12 +1961,16 @@ function lineChart(series, labels, o = {}) {
    ${labels.map((l, i) => (labels.length <= 9 || i % 2 === 0) ? `<text x="${x(i)}" y="${H - 2}" text-anchor="middle">${esc(l)}</text>` : '').join('')}</svg>${series.length > 1 ? `<div class="row note" style="gap:12px">${series.map(s => `<span><i style="display:inline-block;width:10px;height:3px;background:${s.c};vertical-align:middle"></i> ${esc(s.n)}</span>`).join('')}</div>` : ''}`;
 }
 function pkStatsTab(B) {
-  const gr = pkGrade(); if (!gr.length) { B.innerHTML = `<div class="card"><p>No graded picks yet.</p><p class="note">Make picks in the Picks tab; they’re graded automatically when games go final. Your stats, streaks and charts appear here.</p></div>`; return; }
+  const tog = `<label class="row note" style="gap:6px;margin:4px 0 8px"><input type="checkbox" id="pkInc" style="min-height:auto;width:22px;height:22px" ${PKO.incAI ? 'checked' : ''}> Include picks I let the AI fill</label>`;
+  setTimeout(() => { const el = $('pkInc'); if (el) el.onchange = e => { PKO.incAI = e.target.checked; LS.set('pk:incAI', PKO.incAI); pkRender(); }; }, 0);
+  const gr = pkGrade(); if (!gr.length) { B.innerHTML = tog + pkLeaderboard() + `<div class="card"><p>No graded picks yet.</p><p class="note">Make picks in the Picks tab; they’re graded automatically when games go final. Your stats, streaks and charts appear here.</p></div>`; return; }
   const ok = gr.filter(x => x.ok === true).length, bad = gr.filter(x => x.ok === false).length; const seq = gr.filter(x => x.ok != null).sort((a, b) => new Date(a.g.date) - new Date(b.g.date)).map(x => x.ok);
   let cur = 0; for (let i = seq.length - 1; i >= 0 && seq[i]; i--) cur++; let best = 0, run = 0; seq.forEach(v => { run = v ? run + 1 : 0; best = Math.max(best, run); });
   const wk = pkWeekly(); const pctW = r => r.ok + r.bad ? r.ok / (r.ok + r.bad) : null; const bw = wk.filter(r => r.ok + r.bad >= 3).sort((a, b) => pctW(b) - pctW(a));
   const grp = (lab, f) => { const x = gr.filter(f).filter(y => y.ok != null); const o = x.filter(y => y.ok).length; return `<tr><td>${lab}</td><td>${o}-${x.length - o}</td><td>${x.length ? pc(o / x.length, 0) : '—'}</td></tr>`; };
-  B.innerHTML = `<div class="kpis"><div class="kpi"><span>Record</span><b>${ok}-${bad}</b></div><div class="kpi"><span>Accuracy</span><b>${pc(ok / Math.max(1, ok + bad), 1)}</b></div><div class="kpi"><span>Current streak</span><b>${cur} ✓</b></div><div class="kpi"><span>Longest streak</span><b>${best}</b></div>${bw.length ? `<div class="kpi"><span>Best week</span><b>Wk ${bw[0].w}</b><span>${bw[0].ok}-${bw[0].bad}</span></div><div class="kpi"><span>Worst week</span><b>Wk ${bw[bw.length - 1].w}</b><span>${bw[bw.length - 1].ok}-${bw[bw.length - 1].bad}</span></div>` : ''}</div>
+  const own = Object.values(PK.picks).filter(x => x.src !== 'ai').length, aif = Object.values(PK.picks).filter(x => x.src === 'ai').length;
+  B.innerHTML = tog + `<p class="note">${own} picks you made yourself · ${aif} filled by the AI.</p><div class="kpis"><div class="kpi"><span>Record</span><b>${ok}-${bad}</b></div><div class="kpi"><span>Accuracy</span><b>${pc(ok / Math.max(1, ok + bad), 1)}</b></div><div class="kpi"><span>Current streak</span><b>${cur} ✓</b></div><div class="kpi"><span>Longest streak</span><b>${best}</b></div>${bw.length ? `<div class="kpi"><span>Best week</span><b>Wk ${bw[0].w}</b><span>${bw[0].ok}-${bw[0].bad}</span></div><div class="kpi"><span>Worst week</span><b>Wk ${bw[bw.length - 1].w}</b><span>${bw[bw.length - 1].ok}-${bw[bw.length - 1].bad}</span></div>` : ''}</div>
+   ${pkPointsKpis()}${pkLeaderboard()}
    <div class="card"><b>Weekly accuracy</b>${lineChart([{ n: 'You', c: 'var(--acc)', v: wk.map(pctW) }, { n: 'AI (same games)', c: 'var(--warn)', v: wk.map(r => r.aiOk + r.aiBad ? r.aiOk / (r.aiOk + r.aiBad) : null) }], wk.map(r => 'W' + r.w), { lo: 0, hi: 1, fmt: v => Math.round(v * 100) + '%', zero: .5, label: 'Weekly accuracy' })}</div>
    <div class="card"><b>Breakdown</b><div class="scroll"><table><thead><tr><th>Games</th><th>Record</th><th>%</th></tr></thead><tbody>
    ${grp('Picked the favorite', x => x.u === pkFav(x.g))}${grp('Picked the underdog', x => x.u !== pkFav(x.g))}${grp('Division games', x => DIV_OF[x.g.home] === DIV_OF[x.g.away])}${grp('Primetime', x => pkPrime(x.g))}${grp('AFC vs AFC', x => confOf(x.g.home) === 'AFC' && confOf(x.g.away) === 'AFC')}${grp('NFC vs NFC', x => confOf(x.g.home) === 'NFC' && confOf(x.g.away) === 'NFC')}${grp('Interconference', x => confOf(x.g.home) !== confOf(x.g.away))}
@@ -2008,10 +2064,307 @@ function pkAITab(B) {
   const wk = pkWeekly(); const agree = gr.filter(x => x.u === x.ai), dis = gr.filter(x => x.u !== x.ai);
   const rec = a => `${a.filter(x => x.ok).length}-${a.filter(x => !x.ok).length}`; const misses = allAI.filter(x => !x.ok && x.conf >= .7).sort((a, b) => b.conf - a.conf).slice(0, 8);
   B.innerHTML = `<div class="kpis"><div class="kpi"><span>You</span><b>${rec(gr)}</b><span>${gr.length ? pc(gr.filter(x => x.ok).length / gr.length, 0) : '—'}</span></div><div class="kpi"><span>AI on your games</span><b>${gr.filter(x => x.aiOk).length}-${gr.filter(x => x.aiOk === false).length}</b><span>${gr.length ? pc(gr.filter(x => x.aiOk).length / gr.length, 0) : '—'}</span></div><div class="kpi"><span>AI, all games</span><b>${rec(allAI)}</b><span>${allAI.length ? pc(allAI.filter(x => x.ok).length / allAI.length, 0) : '—'}</span></div></div>
+   ${(() => { const a = pkAtsGraded(); if (!a.length) return ''; const r = x => `${x.filter(y => y.r === 'win').length}-${x.filter(y => y.r === 'loss').length}${x.some(y => y.r === 'push') ? '-' + x.filter(y => y.r === 'push').length : ''}`; return `<div class="card"><b>Against the spread</b><div class="scroll"><table><tbody><tr><td>You</td><td>${r(a)}</td></tr><tr><td>AI on the same games</td><td>${r(a.map(x => ({ r: x.ai })))}</td></tr><tr><td>AI, every game with a line</td><td>${r(pkAtsAll())}</td></tr></tbody></table></div><p class="note">AI side = the side its projected margin favors against the market line. Pushes shown third.</p></div>`; })()}
    <div class="card"><b>When you agree vs disagree</b><div class="scroll"><table><tbody><tr><td>Agreed with AI</td><td>${agree.length} games</td><td>${rec(agree.map(x => ({ ok: x.ok })))}</td></tr><tr><td>Disagreed — you were right</td><td colspan="2">${dis.filter(x => x.ok).length}</td></tr><tr><td>Disagreed — AI was right</td><td colspan="2">${dis.filter(x => x.aiOk).length}</td></tr></tbody></table></div></div>
    <div class="card"><b>Week by week</b><div class="scroll"><table><thead><tr><th>Week</th><th>You</th><th>AI (same games)</th></tr></thead><tbody>${wk.map(r => `<tr><td>${r.w}</td><td class="${r.ok > r.aiOk ? 'good' : ''}">${r.ok}-${r.bad}</td><td class="${r.aiOk > r.ok ? 'good' : ''}">${r.aiOk}-${r.aiBad}</td></tr>`).join('') || '<tr><td colspan="3" class="mut">No graded picks yet.</td></tr>'}</tbody></table></div></div>
-   <div class="card"><b>AI’s most confident misses</b>${misses.map(x => `<div class="game"><div>${esc(pkAIpick(x.g))} lost to ${esc(pkWinner(x.g))} · Wk ${x.g.week}</div><span class="note">${pc(x.conf, 0)} · ${x.m === 'sim' ? 'simulator' : 'rating'}</span></div>`).join('') || '<p class="mut">None at 70%+ confidence.</p>'}<p class="note">AI picks for games played before you started using Pick’em come from the score rating built only on earlier weeks (no hindsight). Upcoming games use the full simulator, saved before kickoff.</p></div>`;
+   <div class="card"><b>AI’s most confident misses</b>${misses.map(x => `<div class="game"><div>${esc(pkAIpick(x.g))} lost to ${esc(pkWinner(x.g))} · Wk ${x.g.week}</div><span class="note">${pc(x.conf, 0)} · ${/^sim/.test(x.m || '') ? 'simulator' : 'rating'}</span></div>`).join('') || '<p class="mut">None at 70%+ confidence.</p>'}<p class="note">AI picks for games played before you started using Pick’em come from the score rating built only on earlier weeks (no hindsight). Upcoming games use the full simulator, saved before kickoff.</p></div>`;
 }
+
+// ----- Confidence points & against-the-spread (ATS) -----
+function pkConfRow(g, lock) {
+  const pk = PK.picks[g.id]; if (!PKO.conf || !pk || PK.scen) return '';
+  const N = PK.games.filter(x => x.week === g.week).length; const won = g.done ? pkWinner(g) === pk.team : null;
+  return `<div class="row" style="margin-top:6px;gap:8px;justify-content:space-between"><span class="note">Confidence${g.done && pk.c ? (won ? ` · <b class="good">+${pk.c} pts</b>` : ' · <b class="bad">0 pts</b>') : ''}</span><select data-conf="${esc(g.id)}" ${lock ? 'disabled' : ''} aria-label="Confidence points" style="min-height:36px;padding:4px 28px 4px 10px;font-size:15px">${pk.c ? '' : '<option value="">–</option>'}${Array.from({ length: N }, (_, i) => N - i).map(v => `<option value="${v}" ${pk.c === v ? 'selected' : ''}>${v}</option>`).join('')}</select></div>`;
+}
+function pkConfUsed(week, exceptId) { const u = new Set(); PK.games.filter(x => x.week === week && x.id !== exceptId).forEach(x => { const c = PK.picks[x.id]?.c; if (c) u.add(c); }); return u; }
+function pkConfAuto(g) { const pk = PK.picks[g.id]; if (!pk || pk.c) return; const N = PK.games.filter(x => x.week === g.week).length; const used = pkConfUsed(g.week, g.id); for (let v = N; v >= 1; v--) if (!used.has(v)) { pk.c = v; return; } }
+function pkConfFillWeek(w) { PK.games.filter(x => x.week === w && PK.picks[x.id] && !PK.picks[x.id].c && !pkLocked(x)).sort((a, b) => Math.abs(pkAIp(b) - .5) - Math.abs(pkAIp(a) - .5)).forEach(pkConfAuto); pkSave(); }
+function pkConfSet(id, v) {
+  const g = PK.games.find(x => x.id === id), pk = PK.picks[id]; if (!g || !pk || pkLocked(g) || !v) return;
+  const holder = PK.games.find(x => x.week === g.week && x.id !== id && PK.picks[x.id]?.c === v);
+  if (holder) { if (pkLocked(holder)) { toast(`${v} is used by a game that already started`); return; } if (pk.c) PK.picks[holder.id].c = pk.c; else delete PK.picks[holder.id].c; }
+  pk.c = v; pkSave();
+}
+function pkPoints(w) { // user points for a week (graded, confidence picks only) and max possible so far
+  let pts = 0, n = 0; PK.games.filter(x => x.week === w && x.done && PK.picks[x.id]?.c && (PKO.incAI || PK.picks[x.id].src !== 'ai')).forEach(x => { n++; if (pkWinner(x) === PK.picks[x.id].team) pts += PK.picks[x.id].c; }); return { pts, n };
+}
+function pkAIPoints(w) { // AI ranks every game of the week by its own confidence: N for most confident ... 1
+  const wg = PK.games.filter(x => x.week === w); const order = wg.slice().sort((a, b) => Math.abs(pkAIp(b) - .5) - Math.abs(pkAIp(a) - .5)); let pts = 0, n = 0;
+  order.forEach((x, i) => { if (!x.done) return; n++; if (pkWinner(x) === pkAIpick(x)) pts += wg.length - i; }); return { pts, n };
+}
+function pkPointWeeks() { return [...new Set(PK.games.filter(x => x.done && PK.picks[x.id]?.c).map(x => x.week))].sort((a, b) => a - b); }
+function pkAtsResult(g, team) { if (!g.done || g.line == null || !team) return null; const m = g.hs - g.as, need = -g.line; if (Math.abs(m - need) < 1e-9) return 'push'; const homeCovers = m > need; return (team === g.home) === homeCovers ? 'win' : 'loss'; }
+function pkAIats(g) { if (g.line == null) return null; const a = PK.ai[g.id]; const proj = a && /^sim/.test(a.m || '') ? a.hs - a.as : (STC.R ? predGame(STC.R, g.home, g.away, g.neutral).spread : 0); return proj > -g.line ? g.home : g.away; }
+function pkAtsGraded() { return PK.games.filter(g => g.done && PKATS[g.id] && g.line != null).map(g => ({ g, r: pkAtsResult(g, PKATS[g.id]), ai: pkAtsResult(g, pkAIats(g)) })); }
+function pkAtsAll() { return PK.games.filter(g => g.done && g.line != null && g.line !== 0).map(g => ({ r: pkAtsResult(g, pkAIats(g)) })); }
+const pkRecTxt = a => `${a.filter(x => x.r === 'win').length}-${a.filter(x => x.r === 'loss').length}${a.some(x => x.r === 'push') ? '-' + a.filter(x => x.r === 'push').length : ''}`;
+function pkAtsRow(g, lock) {
+  if (!PKO.atsOn || g.line == null || PK.scen) return ''; const sel = PKATS[g.id]; const res = pkAtsResult(g, sel);
+  const lab = t => t === g.home ? `${t} ${sgn(g.line)}` : `${t} ${sgn(-g.line)}`;
+  const b = t => `<button class="chip ${sel === t ? 'on' : ''}" data-ats="${esc(g.id)}|${esc(t)}" ${lock ? 'disabled' : ''} style="flex:1;justify-content:center;margin:0">${esc(lab(t))}${sel === t ? ' ✓' : ''}</button>`;
+  return `<div style="margin-top:6px"><div class="note" style="display:flex;justify-content:space-between"><span>Vs the spread</span>${res ? `<b class="${res === 'win' ? 'good' : res === 'loss' ? 'bad' : ''}">${res === 'win' ? '✓ COVERED' : res === 'loss' ? '✗ DIDN’T COVER' : 'PUSH'}</b>` : ''}</div><div style="display:flex;gap:6px;margin-top:4px">${b(g.away)}${b(g.home)}</div></div>`;
+}
+function pkHeaderExtra(w) {
+  const k = []; const weeks = pkPointWeeks();
+  if (PKO.conf || weeks.length) { const wp = pkPoints(w), tot = weeks.reduce((a, x) => a + pkPoints(x).pts, 0); k.push(`<div class="kpi"><span>Week ${w} points</span><b>${wp.pts}</b><span>${wp.n} graded</span></div><div class="kpi"><span>Season points</span><b>${tot}</b></div>`); }
+  const a = pkAtsGraded(); if (PKO.atsOn || a.length) k.push(`<div class="kpi"><span>Vs the spread</span><b>${pkRecTxt(a)}</b><span>${a.filter(x => x.r !== 'push').length ? pc(a.filter(x => x.r === 'win').length / a.filter(x => x.r !== 'push').length, 0) : '—'}</span></div>`);
+  return k.length ? `<div class="kpis" style="margin-top:8px">${k.join('')}</div>` : '';
+}
+function pkPointsKpis() {
+  const weeks = pkPointWeeks(); if (!weeks.length) return ''; const per = weeks.map(w => ({ w, ...pkPoints(w) })); const best = per.slice().sort((a, b) => b.pts - a.pts)[0];
+  return `<div class="kpis" style="margin-top:8px"><div class="kpi"><span>Confidence points</span><b>${per.reduce((a, x) => a + x.pts, 0)}</b></div><div class="kpi"><span>Best week (points)</span><b>Wk ${best.w}</b><span>${best.pts} pts</span></div><div class="kpi"><span>Avg per week</span><b>${f1(mean(per.map(x => x.pts)), 1)}</b></div></div>`;
+}
+function pkLeaderboard() {
+  const gr = pkGrade().filter(x => x.ok != null); const a = pkAtsGraded(); const weeks = pkPointWeeks();
+  if (!gr.length && !a.length) return '';
+  const su = (k) => `${gr.filter(x => x[k] === true).length}-${gr.filter(x => x[k] === false).length}`;
+  const upts = weeks.reduce((s, w) => s + pkPoints(w).pts, 0), apts = weeks.reduce((s, w) => s + pkAIPoints(w).pts, 0);
+  const cell = (u, ai, better) => `<td class="${better === 'u' ? 'good' : ''}">${u}</td><td class="${better === 'a' ? 'good' : ''}">${ai}</td>`;
+  const cmp = (x, y) => x > y ? 'u' : y > x ? 'a' : '';
+  const suU = gr.filter(x => x.ok).length, suA = gr.filter(x => x.aiOk).length, atU = a.filter(x => x.r === 'win').length, atA = a.filter(x => x.ai === 'win').length;
+  return `<div class="card"><b>Season leaderboard · You vs AI</b><div class="scroll"><table><thead><tr><th>Category</th><th>You</th><th>AI</th></tr></thead><tbody>
+   ${gr.length ? `<tr><td>Straight up (your games)</td>${cell(su('ok'), su('aiOk'), cmp(suU, suA))}</tr>` : ''}
+   ${a.length ? `<tr><td>Vs the spread (your games)</td>${cell(pkRecTxt(a), pkRecTxt(a.map(x => ({ r: x.ai }))), cmp(atU, atA))}</tr>` : ''}
+   ${weeks.length ? `<tr><td>Confidence points (${weeks.length} wk)</td>${cell(upts, apts, cmp(upts, apts))}</tr>` : ''}</tbody></table></div>
+   <p class="note">AI confidence points: each week the AI ranks every game by its own win probability (most confident = highest number). Only weeks where you used confidence points are compared.</p></div>`;
+}
+
+// ================= GRIDIRON LAB — PICK'EM LEAGUES & SYNC (uses the user's Cloudflare Worker + KV) =================
+const LGS = { prof: LS.get('lg:profile', null), leagues: LS.get('lg:leagues', []), last: LS.get('lg:last', 0), busy: false, timer: null, pulling: false };
+const lgBase = () => { const b = (CFG.lgApi || '').trim() || (CFG.proxy || '').replace(/\/?\?url=.*$/, ''); try { return b ? new URL(b).origin : ''; } catch (e) { return ''; } };
+async function lgApi(path, opt = {}) {
+  const base = lgBase(); if (!base) throw new Error('No worker address set');
+  const h = Object.assign({ 'Content-Type': 'application/json' }, LGS.prof ? { 'X-Id': LGS.prof.id, 'X-Secret': LGS.prof.secret } : {});
+  const ac = new AbortController(); const to = setTimeout(() => ac.abort(), 15000);
+  try { const r = await fetch(base + path, Object.assign({}, opt, { headers: h, signal: ac.signal })); const j = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(j.error || 'HTTP ' + r.status); e.status = r.status; throw e; } return j; }
+  finally { clearTimeout(to); }
+}
+const LG_GUIDE = `<ol class="note" style="padding-left:18px;margin:6px 0">
+ <li>In Safari open <b>dash.cloudflare.com</b> → <b>Storage &amp; databases → KV</b> → <b>Create</b>. Name it <b>gridiron-picks</b>.</li>
+ <li>Go to <b>Compute → Workers &amp; Pages</b> → <b>gridiron-relay</b> → <b>Settings → Bindings → Add → KV namespace</b>. Variable name: <b>PICKS</b>, namespace: <b>gridiron-picks</b>. Save.</li>
+ <li>Open the worker’s <b>Edit code</b>, replace everything with the new <b>worker.js</b> from Claude, tap <b>Deploy</b>.</li>
+ <li>Come back here and tap <b>Check again</b>.</li></ol><p class="note">Your existing relay keeps working exactly as before — the new code only adds the sync/league features.</p>`;
+function lgSummary() {
+  const gr = PK.games ? PK.games.filter(g => g.done && PK.picks[g.id]) : []; let w = 0, l = 0, aw = 0, al = 0, conf = 0;
+  const wk = PK.curWeek; let ww = 0, wl = 0;
+  gr.forEach(g => { const win = pkWinner(g), p = PK.picks[g.id]; if (win === 'TIE') return; const ok = p.team === win; ok ? w++ : l++; if (g.week === wk - 1 || g.week === wk) { ok ? ww++ : wl++; }
+    if (ok && p.conf) conf += +p.conf;
+    if (p.ats && g.line != null) { const m = g.hs - g.as + g.line; if (m !== 0) { const cov = m > 0 ? g.home : g.away; p.ats === cov ? aw++ : al++; } } });
+  return { w, l, pct: w + l ? w / (w + l) : 0, atsW: aw, atsL: al, conf, weekW: ww, weekL: wl };
+}
+function lgPayload() {
+  const picks = {}; Object.entries(PK.picks).forEach(([id, p]) => { const g = PK.games?.find(x => x.id === id); picks[id] = { team: p.team, t: p.t || 0, src: p.src || 'me', kick: g ? new Date(g.date).getTime() : 0, conf: p.conf, ats: p.ats }; });
+  return { season: PK.year || NOW.year, picks, summary: lgSummary() };
+}
+async function lgPush() { if (!LGS.prof || !PK.games) return; try { await lgApi('/api/picks', { method: 'PUT', body: JSON.stringify(lgPayload()) }); LGS.last = Date.now(); LS.set('lg:last', LGS.last); const s = $('lgStat'); if (s) s.textContent = 'Synced ' + ago(LGS.last); } catch (e) { const s = $('lgStat'); if (s) s.textContent = 'Sync failed: ' + e.message; } }
+window.onPicksChanged = () => { if (!LGS.prof || LGS.pulling) return; clearTimeout(LGS.timer); LGS.timer = setTimeout(lgPush, 2500); };
+async function lgPull() { // merge: newest per game wins; never overwrite a local pick on a game that has started
+  if (!LGS.prof || !PK.games) return 0; let n = 0;
+  try { const r = await lgApi('/api/picks?season=' + (PK.year || NOW.year)); LGS.pulling = true;
+    Object.entries(r.picks || {}).forEach(([id, rp]) => { const g = PK.games.find(x => x.id === id); const lp = PK.picks[id]; if (g && pkLocked(g) && lp) return; if (!lp || (rp.t || 0) > (lp.t || 0)) { PK.picks[id] = { team: rp.team, t: rp.t || Date.now(), src: rp.src || 'me' }; if (rp.conf != null) PK.picks[id].conf = rp.conf; if (rp.ats) PK.picks[id].ats = rp.ats; n++; } });
+    if (n) { pkSave(); PK.mcCache = {}; } } catch (e) {} finally { LGS.pulling = false; }
+  if (n) lgPush(); return n;
+}
+// Pull remote picks whenever Pick'em opens
+{ const _pv = VIEWS.pickem; VIEWS.pickem = async m => { await _pv(m); if (LGS.prof) { const n = await lgPull(); if (n && location.hash.startsWith('#pickem')) { toast(`Synced ${n} picks from your other device`); pkRender(m); } } }; }
+pkTabs.push(['league', 'League']);
+window.PK_TABS = Object.assign(window.PK_TABS || {}, { league: B => pkLeagueTab(B) });
+async function pkLeagueTab(B) {
+  const base = lgBase();
+  B.innerHTML = `<div class="card"><b>Leagues & sync</b> <span class="note">via your Cloudflare worker</span><div id="lgBody"><div class="sk"></div></div></div>`;
+  const body = $('lgBody');
+  if (!base) { body.innerHTML = `<p class="note">No worker address set. Add your relay in Data Sources & Settings, or enter the worker address below.</p>${lgSetField()}`; lgBindSet(); return; }
+  let ping; try { ping = await lgApi('/api/ping'); } catch (e) { ping = { err: e }; }
+  if (!body.isConnected) return;
+  if (!ping.ok) {
+    body.innerHTML = `<p class="warn" style="margin-top:6px">${ping.err?.status === 503 ? 'Your worker is running but its storage isn’t connected yet.' : ping.err?.status === 404 || ping.err?.status === 400 ? 'Your worker is still running the old relay-only code.' : 'Couldn’t reach the league service (' + esc(ping.err?.message || '') + ').'}</p><p class="note">One-time setup, about 5 minutes on your phone:</p>${LG_GUIDE}<button class="pri" id="lgRe" style="width:100%">Check again</button>${lgSetField()}`;
+    $('lgRe').onclick = () => pkLeagueTab(B); lgBindSet(); return; }
+  if (!body.isConnected) return;
+  const leagues = LGS.leagues;
+  body.innerHTML = `<h3>Sync</h3>${LGS.prof ? `<p class="note"><b class="good">Sync is on.</b> <span id="lgStat">${LGS.last ? 'Synced ' + ago(LGS.last) : 'Not synced yet'}</span></p><div class="row"><button class="sm" id="lgNow">Sync now</button><button class="sm" id="lgKey">Use on another device</button></div><div id="lgKeyBox"></div>`
+    : `<p class="note">Back up your picks and use them on another phone or computer.</p><div class="row"><button class="pri sm" id="lgOn">Turn on sync</button><button class="sm" id="lgLink">I have a sync key</button></div><div id="lgKeyBox"></div>`}
+   <h3>Your leagues</h3><div id="lgList">${leagues.length ? '' : '<p class="note">No leagues yet. Create one and send friends the code, or join with a code.</p>'}</div>
+   ${LGS.prof ? `<div class="row" style="margin-top:8px"><input id="lgName" placeholder="Your display name" maxlength="24" value="${esc(LS.get('lg:name', ''))}" style="flex:1"></div>
+   <div class="row" style="margin-top:6px"><input id="lgNew" placeholder="New league name" maxlength="40" style="flex:1"><button class="sm" id="lgCreate">Create</button></div>
+   <div class="row" style="margin-top:6px"><input id="lgCode" placeholder="Join code (6 letters)" maxlength="6" style="flex:1;text-transform:uppercase"><button class="sm" id="lgJoin">Join</button></div>` : '<p class="note">Turn on sync first to create or join leagues.</p>'}
+   <p class="note">Other members only see your picks for games that have already kicked off.</p>`;
+  const bindKey = () => { const kb = $('lgKeyBox'); if (!kb) return; };
+  if (!LGS.prof) {
+    $('lgOn').onclick = async () => { try { const p = await lgApi('/api/profile', { method: 'POST' }); LGS.prof = p; LS.set('lg:profile', p); await lgPush(); toast('Sync is on'); pkLeagueTab(B); } catch (e) { toast('Couldn’t turn on sync: ' + e.message); } };
+    $('lgLink').onclick = () => { $('lgKeyBox').innerHTML = `<div class="row" style="margin-top:6px"><input id="lgKeyIn" placeholder="Paste sync key" style="flex:1"><button class="sm" id="lgKeyGo">Link</button></div>`; $('lgKeyGo').onclick = async () => { const [id, secret] = ($('lgKeyIn').value || '').trim().split(':'); if (!id || !secret) return toast('That doesn’t look like a sync key'); LGS.prof = { id, secret }; try { await lgApi('/api/picks?season=' + (PK.year || NOW.year)); LS.set('lg:profile', LGS.prof); const n = await lgPull(); toast(`Linked — pulled ${n} picks`); pkLeagueTab(B); } catch (e) { LGS.prof = null; toast('Key not accepted: ' + e.message); } }; };
+  } else {
+    $('lgNow').onclick = async () => { const n = await lgPull(); await lgPush(); toast(n ? `Pulled ${n} picks and synced` : 'Synced'); if (n) pkRender(); };
+    $('lgKey').onclick = () => { const key = LGS.prof.id + ':' + LGS.prof.secret; $('lgKeyBox').innerHTML = `<p class="note" style="margin-top:6px">On your other device: Pick’em → League → “I have a sync key”, then paste this. Keep it private — it controls your picks.</p><div class="row"><input readonly value="${esc(key)}" style="flex:1;font-size:13px"><button class="sm" id="lgCopy">Copy</button></div>`; $('lgCopy').onclick = async () => { try { await navigator.clipboard.writeText(key); toast('Sync key copied'); } catch (e) { toast('Copy blocked — select and copy the text'); } }; };
+    const nm = () => { const v = ($('lgName').value || '').trim(); if (v) LS.set('lg:name', v); return v; };
+    $('lgCreate').onclick = async () => { const name = ($('lgNew').value || '').trim(); const disp = nm(); if (!disp) return toast('Add your display name first'); try { const r = await lgApi('/api/league', { method: 'POST', body: JSON.stringify({ name: name || 'My league', display: disp, season: PK.year || NOW.year }) }); LGS.leagues = [...new Set([...LGS.leagues, r.code])]; LS.set('lg:leagues', LGS.leagues); await lgPush(); toast('League created: ' + r.code); pkLeagueTab(B); } catch (e) { toast('Couldn’t create: ' + e.message); } };
+    $('lgJoin').onclick = async () => { const code = ($('lgCode').value || '').trim().toUpperCase(); const disp = nm(); if (!disp) return toast('Add your display name first'); if (!/^[A-Z0-9]{6}$/.test(code)) return toast('Codes are 6 letters/numbers'); try { const r = await lgApi('/api/league/join', { method: 'POST', body: JSON.stringify({ code, name: disp }) }); LGS.leagues = [...new Set([...LGS.leagues, r.code])]; LS.set('lg:leagues', LGS.leagues); await lgPush(); toast('Joined ' + r.name); pkLeagueTab(B); } catch (e) { toast(e.status === 404 ? 'No league with that code' : 'Couldn’t join: ' + e.message); } };
+  }
+  for (const code of leagues) lgShowLeague(code, B);
+}
+async function lgShowLeague(code, B) {
+  const list = $('lgList'); if (!list) return; const box = document.createElement('div'); box.className = 'card'; box.style.padding = '10px 12px'; box.innerHTML = `<div class="sk"></div>`; list.appendChild(box);
+  try { const L = await lgApi('/api/league?code=' + encodeURIComponent(code));
+    const rows = L.members.slice().sort((a, b) => (b.summary.pct || 0) - (a.summary.pct || 0) || (b.summary.w || 0) - (a.summary.w || 0));
+    const wkGames = (PK.games || []).filter(g => g.week === PK.curWeek && pkLocked(g)).sort((a, b) => new Date(a.date) - new Date(b.date));
+    const hasAts = rows.some(m => (m.summary.atsW || 0) + (m.summary.atsL || 0)), hasConf = rows.some(m => m.summary.conf);
+    const invite = `Join my Gridiron Lab pick'em league "${L.name}" — code ${L.code}. Open the app → Pick'em → League → Join.`;
+    box.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b>${esc(L.name)}</b><span class="badge" style="font-size:13px;letter-spacing:.08em">${esc(L.code)}</span></div>
+     <div class="scroll"><table><thead><tr><th>#</th><th>Player</th><th>Record</th><th>%</th>${hasAts ? '<th>ATS</th>' : ''}${hasConf ? '<th>Conf pts</th>' : ''}<th>This wk</th></tr></thead><tbody>${rows.map((m, i) => `<tr style="${m.me ? 'background:var(--acc2)' : ''}"><td>${i + 1}</td><td><b>${esc(m.name)}</b>${m.me ? ' <span class="note">you</span>' : ''}${m.owner ? ' <span class="note">★</span>' : ''}</td><td>${m.summary.w || 0}-${m.summary.l || 0}</td><td>${(m.summary.w || 0) + (m.summary.l || 0) ? pc(m.summary.pct, 0) : '—'}</td>${hasAts ? `<td>${m.summary.atsW || 0}-${m.summary.atsL || 0}</td>` : ''}${hasConf ? `<td>${m.summary.conf || 0}</td>` : ''}<td>${m.summary.weekW || 0}-${m.summary.weekL || 0}</td></tr>`).join('')}</tbody></table></div>
+     ${wkGames.length ? `<details style="margin-top:6px"><summary class="note" style="cursor:pointer">Week ${PK.curWeek} picks (games already started)</summary><div class="scroll"><table><thead><tr><th>Game</th>${rows.map(m => `<th>${esc(m.name.slice(0, 8))}</th>`).join('')}</tr></thead><tbody>${wkGames.map(g => { const win = pkWinner(g); return `<tr><td>${esc(g.away)}@${esc(g.home)}</td>${rows.map(m => { const p = m.picks[g.id]; return `<td class="${p && win && win !== 'TIE' ? (p.team === win ? 'good' : 'bad') : ''}">${p ? esc(p.team) : '—'}</td>`; }).join('')}</tr>`; }).join('')}</tbody></table></div></details>` : ''}
+     <div class="row" style="margin-top:8px"><button class="sm" data-inv>Copy invite</button><button class="sm" data-leave>Leave</button></div><p class="note">Updated ${fmtTime(Math.max(...rows.map(m => m.updated || 0)) || Date.now())} · records are computed on each player’s device from ESPN finals.</p>`;
+    box.querySelector('[data-inv]').onclick = async () => { try { await navigator.clipboard.writeText(invite); toast('Invite copied'); } catch (e) { toast(invite); } };
+    box.querySelector('[data-leave]').onclick = async () => { try { await lgApi('/api/league/leave', { method: 'POST', body: JSON.stringify({ code }) }); } catch (e) {} LGS.leagues = LGS.leagues.filter(c => c !== code); LS.set('lg:leagues', LGS.leagues); toast('Left ' + L.name); pkLeagueTab(B); };
+  } catch (e) { box.innerHTML = `<b>${esc(code)}</b><p class="note">${e.status === 404 || e.status === 403 ? 'This league no longer exists or you were removed.' : 'Couldn’t load: ' + esc(e.message)}</p><button class="sm" data-rm>Remove</button>`; box.querySelector('[data-rm]').onclick = () => { LGS.leagues = LGS.leagues.filter(c => c !== code); LS.set('lg:leagues', LGS.leagues); pkLeagueTab(B); }; }
+}
+function lgSetField() { return `<div class="row" style="margin-top:10px"><input id="lgApiIn" placeholder="https://gridiron-relay.yourname.workers.dev" value="${esc(CFG.lgApi || '')}" style="flex:1;font-size:14px"><button class="sm" id="lgApiSave">Save</button></div><p class="note">Worker address (optional — normally taken from your relay setting).</p>`; }
+function lgBindSet() { const b = $('lgApiSave'); if (b) b.onclick = () => { CFG.lgApi = ($('lgApiIn').value || '').trim(); saveCfg(); toast('Saved'); pkRender(); }; }
+
+// ================= GRIDIRON LAB — FAN LAYER: welcome, My Team, team accent, share cards =================
+// Hooks in by wrapping existing views/functions, so existing files need no edits.
+const FAN = { team: LS.get('myteam', ''), theme: LS.get('teamTheme', true) };
+// ---------- color helpers ----------
+function fanRGB(h) { h = String(h || '').replace('#', ''); if (!/^[0-9a-f]{6}$/i.test(h)) return null; return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)); }
+function fanLum([r, g, b]) { const f = v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }; return .2126 * f(r) + .7152 * f(g) + .0722 * f(b); }
+const fanHex = c => '#' + c.map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('');
+// Pick a team color readable on the dark background (contrast ≥ 4.5:1 vs #0a0d10); lighten if needed
+function fanAccent(color, alt) {
+  const bgL = fanLum([10, 13, 16]); const ok = c => c && (fanLum(c) + .05) / (bgL + .05) >= 4.5;
+  let c = fanRGB(color); if (ok(c)) return fanHex(c);
+  const a = fanRGB(alt); if (ok(a) && !(a[0] > 235 && a[1] > 235 && a[2] > 235)) return fanHex(a);
+  if (!c) return '#3d9bff';
+  for (let t = .1; t <= .9; t += .05) { const m = c.map(v => v + (255 - v) * t); if (ok(m)) return fanHex(m); }
+  return '#3d9bff';
+}
+function fanApplyTheme() {
+  const r = document.documentElement.style; const t = FAN.team && (TM[FAN.team] || LS.get('myteamColors', {})[FAN.team]);
+  if (FAN.team && FAN.theme && t) { const acc = fanAccent(t.color, t.alt); r.setProperty('--acc', acc); r.setProperty('--acc2', acc + '26'); }
+  else { r.removeProperty('--acc'); r.removeProperty('--acc2'); }
+}
+function fanSetTeam(a) {
+  FAN.team = a || ''; LS.set('myteam', FAN.team);
+  if (a && TM[a]) { const c = LS.get('myteamColors', {}); c[a] = { color: TM[a].color, alt: TM[a].alt }; LS.set('myteamColors', c); }
+  if (a && !FAV.teams.includes(a)) { FAV.teams.push(a); saveFav(); }
+  fanApplyTheme();
+}
+// ---------- first-run welcome ----------
+async function fanWelcome(force) {
+  if (!force && LS.get('welcomed', false)) return;
+  try { await loadTeams(); } catch (e) {}
+  const grid = TEAMS.length ? `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:6px;margin-top:8px">${TEAMS.map(t => `<button data-mt="${esc(t.abbr)}" style="display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 4px;min-height:70px;border-radius:12px;border:2px solid ${FAN.team === t.abbr ? hex(t.color) : 'var(--line2)'};background:${FAN.team === t.abbr ? hex(t.color) + '33' : 'var(--s2)'}">${t.logo ? `<img src="${esc(t.logo)}" alt="" style="width:30px;height:30px;object-fit:contain" onerror="this.remove()">` : ''}<span style="font-size:12px;font-weight:750">${esc(t.abbr)}</span></button>`).join('')}</div>` : '<p class="note">Team list unavailable right now — you can choose your team later in Data Sources &amp; Settings.</p>';
+  $('sheetIn').innerHTML = `<h1 style="margin-top:4px">Welcome to Gridiron Lab</h1>
+   <div style="display:grid;gap:8px;margin:10px 0">${[['🏈', 'Simulate any matchup', 'Thousands of play-by-play simulations with real ESPN and nflverse data.'], ['✅', 'Pick every game', 'Make your picks, track your record, and see the playoff picture they create.'], ['📊', 'Know why', 'Every projection shows its sources and what drives it — no made-up numbers.']].map(([i, t, d]) => `<div class="kpi" style="display:flex;gap:10px;align-items:flex-start"><span style="font-size:22px">${i}</span><span><b style="font-size:15px;display:block">${t}</b><span style="font-size:13px">${d}</span></span></div>`).join('')}</div>
+   <h3>Pick your team (optional)</h3><p class="note" style="margin:0">Gets you a personal dashboard on Home and themes the app in your team’s color.</p>${grid}
+   <div class="row" style="margin-top:14px"><button class="pri" id="fanGo" style="flex:1">${FAN.team ? 'Continue' : 'Skip for now'}</button></div>`;
+  showSheet('Welcome');
+  const done = () => { LS.set('welcomed', true); closeSheet(); if ((location.hash.slice(1) || 'home').startsWith('home')) route(); };
+  $('sheetIn').querySelectorAll('[data-mt]').forEach(b => b.onclick = () => { fanSetTeam(b.dataset.mt); fanWelcome(true); });
+  $('fanGo').onclick = done;
+}
+// ---------- My Team dashboard (Home) ----------
+async function fanHome(m) {
+  const a = FAN.team; let box = $('myTeamBox');
+  if (!box) { const h = m.querySelector('h1'); const anchor = h ? h.closest('.row') || h : m.firstChild; box = document.createElement('div'); box.id = 'myTeamBox'; if (anchor && anchor.parentNode === m) anchor.after(box); else m.prepend(box); }
+  if (!a || !TM[a]) { box.innerHTML = `<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span class="note">Pick your team for a personal dashboard here.</span><button class="sm" onclick="fanWelcome(true)">Choose team</button></div>`; return; }
+  const t = TM[a], col = hex(t.color), st = STANDINGS?.[a];
+  let games = []; try { games = (await loadSeason(NOW.year || (await loadCurrent()).year)).filter(g => g.stype !== 3 && (g.home === a || g.away === a)); } catch (e) {}
+  (NOW.events || []).forEach(f => { const i = games.findIndex(g => g.id === f.id); if (i >= 0) games[i] = Object.assign({}, games[i], f); });
+  games.sort((x, y) => new Date(x.date) - new Date(y.date));
+  const last = games.filter(g => g.done).pop(), next = games.find(g => !g.done);
+  const opp = g => g.home === a ? g.away : g.home, at = g => g.home === a ? 'vs' : '@';
+  const lastLine = last ? (() => { const me = last.home === a ? last.hs : last.as, them = last.home === a ? last.as : last.hs; return `<b class="${me > them ? 'good' : me < them ? 'bad' : ''}">${me > them ? 'W' : me < them ? 'L' : 'T'} ${me}–${them}</b> ${at(last)} ${esc(opp(last))} · Wk ${last.week}`; })() : 'No games yet';
+  const ai = next && PK.ai[next.id]; const aiTxt = ai ? (() => { const p = ai.p, w = p >= .5 ? next.home : next.away; return `AI: <b>${esc(w)}</b> ${pc(Math.max(p, 1 - p), 0)} · ${esc(next.away)} ${f1(ai.as, 0)}–${f1(ai.hs, 0)} ${esc(next.home)}`; })() : '';
+  const po = STC.po?.[a];
+  const chip = (l, v) => v == null ? '' : `<span class="chip" style="background:#0005;border-color:#ffffff22;color:#fff">${l} <b>${v}</b></span>`;
+  box.innerHTML = `<div class="card" style="padding:0;overflow:hidden;border-color:${col}88">
+   <div style="background:linear-gradient(120deg, ${col}d0, ${col}55 60%, var(--s1));padding:14px">
+    <div style="display:flex;align-items:center;gap:12px">${t.logo ? `<img src="${esc(t.logo)}" alt="" style="width:54px;height:54px;object-fit:contain;filter:drop-shadow(0 2px 6px #0008)" onerror="this.remove()">` : ''}<div style="min-width:0"><div style="color:#ffffffcc;font-size:12px;font-weight:700">MY TEAM</div><b style="font-size:20px;color:#fff">${esc(t.name)}</b><div style="color:#ffffffcc;font-size:13px">${st ? `${st.w}-${st.l}${st.t ? '-' + st.t : ''}${st.seed && st.seed <= 7 ? ' · #' + st.seed + ' seed' : ''}${st.streak ? ' · ' + esc(st.streak) : ''}` : esc(DIV_OF[a] || '')}</div></div></div>
+    <div class="row" style="margin-top:10px">${chip('Playoffs', po ? pc(po.po, 0) : null)}${chip('Division', po ? pc(po.div, 0) : null)}<a class="chip" style="background:#0005;border-color:#ffffff22;color:#fff" href="#teams-${esc(a)}">Team page →</a></div></div>
+   <div style="padding:12px 14px">
+    <div class="note">Last game</div><div>${lastLine}</div>
+    ${next ? `<div class="note" style="margin-top:8px">Next game</div><div><b>${at(next)} ${logo(opp(next))}${esc(opp(next))}</b> · ${new Date(next.date).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}${next.line != null ? ` · line ${esc(next.home)} ${sgn(next.line)}` : ''}${next.state === 'in' ? ' · <b class="bad">LIVE</b>' : ''}</div>${aiTxt ? `<div class="note">${aiTxt} ${tag('model')}</div>` : ''}
+     <div id="fanInj" class="note" style="margin-top:6px"></div>
+     <div class="row" style="margin-top:8px"><button class="sm pri" id="fanSim">Simulate next game</button>${PK.picks[next.id] ? `<span class="note">Your pick: <b style="color:var(--ink)">${esc(PK.picks[next.id].team)}</b></span>` : `<a class="chip" href="#pickem">Make your pick</a>`}</div>` : '<p class="note">No remaining regular-season games.</p>'}
+    <div id="fanNV"></div></div></div>`;
+  if (next) { $('fanSim').onclick = () => { LS.set('simsel', { ev: next.id }); location.hash = 'sim'; };
+    loadSummary(next.id).then(s => { const el = $('fanInj'); if (!el) return; const L = (s.inj.find(x => x.team === a)?.list || []).filter(x => /out|doubtful/i.test(x.status)); el.innerHTML = L.length ? `Out/Doubtful: ${L.slice(0, 6).map(x => `${esc(x.pos)} ${esc(x.name)} (${esc(x.status)})`).join(', ')} ${tag('live')}` : 'No players listed Out or Doubtful for the next game.'; }).catch(() => { const el = $('fanInj'); if (el) el.textContent = 'Injury report unavailable right now.'; }); }
+  try { await nvLoad(['meta']); if (NV.meta) { const d = await nvPlayers(a); const el = $('fanNV'); if (d && el) { const html = nvTrends([[a, d]]); el.innerHTML = `<details style="margin-top:8px"><summary class="note" style="cursor:pointer">Player streaks & role changes</summary>${html}</details>`; } } } catch (e) {}
+}
+// ---------- share cards (canvas → PNG) ----------
+function fanImg(src) { return new Promise(res => { if (!src) return res(null); const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => res(i); i.onerror = () => res(null); i.src = src; setTimeout(() => res(null), 4000); }); }
+async function fanCanvas(draw) {
+  const make = async withLogos => { const c = document.createElement('canvas'); c.width = 1080; c.height = 1350; const x = c.getContext('2d'); await draw(x, withLogos); return c; };
+  let c = await make(true); try { return c.toDataURL('image/png'); } catch (e) { c = await make(false); return c.toDataURL('image/png'); }
+}
+function fanBG(x, c1, c2) { const g = x.createLinearGradient(0, 0, 1080, 1350); g.addColorStop(0, c1); g.addColorStop(.55, '#0d1116'); g.addColorStop(1, c2); x.fillStyle = g; x.fillRect(0, 0, 1080, 1350); x.fillStyle = '#00000055'; x.fillRect(0, 0, 1080, 1350); }
+const FF = '-apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", system-ui, sans-serif';
+function fanText(x, s, X, Y, size, color = '#fff', weight = 800, align = 'center') { x.font = `${weight} ${size}px ${FF}`; x.fillStyle = color; x.textAlign = align; x.textBaseline = 'alphabetic'; x.fillText(s, X, Y); }
+function fanFooter(x) { fanText(x, 'GRIDIRON LAB', 540, 1290, 34, '#ffffffcc', 800); fanText(x, 'Model projection · not a guarantee', 540, 1325, 22, '#ffffff88', 500); }
+async function fanLogo(x, abbr, X, Y, S, withLogos) {
+  const t = TM[abbr]; const img = withLogos && t?.logo ? await fanImg(t.logo) : null;
+  if (img) { x.drawImage(img, X - S / 2, Y - S / 2, S, S); return; }
+  x.fillStyle = hex(t?.color); x.beginPath(); x.arc(X, Y, S / 2.2, 0, Math.PI * 2); x.fill(); x.strokeStyle = '#ffffff55'; x.lineWidth = 6; x.stroke(); fanText(x, abbr, X, Y + S * .13, S * .32, '#fff', 900);
+}
+async function fanSimCard() {
+  const S = SIMST; if (!S?.M || !S.base) return toast('Run a simulation first');
+  const M = S.M, B = S.base, ph = B.ph + B.pt / 2; const cA = hex(TM[M.away]?.color), cH = hex(TM[M.home]?.color);
+  const url = await fanCanvas(async (x, wl) => {
+    fanBG(x, cA, cH); fanText(x, 'GAME SIMULATION', 540, 130, 40, '#ffffffcc', 800);
+    fanText(x, new Date(M.date).toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }), 540, 185, 34, '#ffffffaa', 600);
+    await fanLogo(x, M.away, 270, 400, 230, wl); await fanLogo(x, M.home, 810, 400, 230, wl);
+    fanText(x, M.away, 270, 590, 58); fanText(x, M.home, 810, 590, 58); fanText(x, '@', 540, 420, 60, '#ffffff88', 700);
+    fanText(x, f1(B.a.pts, 0), 270, 760, 170); fanText(x, f1(B.h.pts, 0), 810, 760, 170);
+    const bw = 860, bx = 110, by = 850; x.fillStyle = cA; x.fillRect(bx, by, bw * (1 - ph), 70); x.fillStyle = cH; x.fillRect(bx + bw * (1 - ph), by, bw * ph, 70);
+    fanText(x, `${M.away} ${pc(1 - ph, 0)}`, bx + 20, by + 48, 38, '#fff', 800, 'left'); fanText(x, `${M.home} ${pc(ph, 0)}`, bx + bw - 20, by + 48, 38, '#fff', 800, 'right');
+    fanText(x, 'WIN PROBABILITY', 540, 975, 28, '#ffffffaa', 700);
+    const sp = B.marMean; fanText(x, `Spread: ${(sp >= 0 ? M.home : M.away)} -${f1(Math.abs(sp))}   ·   Total: ${f1(B.totMean)}`, 540, 1075, 40, '#fff', 700);
+    fanText(x, `${B.n.toLocaleString()} simulated games`, 540, 1135, 30, '#ffffffaa', 600); fanFooter(x);
+  });
+  fanPreview(url, `gridiron-${M.away}-at-${M.home}.png`, `${M.away} @ ${M.home}: projected ${M.away} ${f1(B.a.pts, 0)}–${f1(B.h.pts, 0)} ${M.home} (Gridiron Lab)`);
+}
+async function fanPkCard(w) {
+  if (!PK.games) return toast('Open Pick’em first');
+  const wg = PK.games.filter(g => g.week === w && g.done && PK.picks[g.id]); const res = wg.map(g => ({ g, u: PK.picks[g.id].team, wn: pkWinner(g), ai: pkAIpick(g), p: pkAIp(g) })).filter(r => r.wn !== 'TIE');
+  const ok = res.filter(r => r.u === r.wn); const aiOk = res.filter(r => r.ai === r.wn).length; const all = pkGrade().filter(x => x.ok != null); const sOk = all.filter(x => x.ok).length;
+  const best = ok.filter(r => r.u !== r.ai).sort((a, b) => Math.max(b.p, 1 - b.p) - Math.max(a.p, 1 - a.p))[0];
+  const mt = FAN.team && TM[FAN.team] ? hex(TM[FAN.team].color) : '#3d9bff';
+  const url = await fanCanvas(async (x, wl) => {
+    fanBG(x, mt, '#1b2430'); fanText(x, `WEEK ${w} PICK’EM`, 540, 150, 56, '#fff', 900);
+    fanText(x, res.length ? `${ok.length}-${res.length - ok.length}` : '—', 540, 420, 230, '#fff', 900);
+    fanText(x, res.length ? `${Math.round(ok.length / res.length * 100)}% correct this week` : 'No graded picks this week', 540, 500, 44, '#ffffffcc', 700);
+    x.fillStyle = '#ffffff14'; x.fillRect(110, 570, 860, 2);
+    fanText(x, `Season: ${sOk}-${all.length - sOk}${all.length ? ` (${Math.round(sOk / all.length * 100)}%)` : ''}`, 540, 660, 50, '#fff', 800);
+    fanText(x, `AI this week: ${aiOk}-${res.length - aiOk}`, 540, 735, 40, '#ffffffaa', 700);
+    if (best) { fanText(x, 'BEST CALL', 540, 860, 32, '#ffd24a', 800); await fanLogo(x, best.u, 540, 980, 150, wl); fanText(x, `${best.u} over ${best.u === best.g.home ? best.g.away : best.g.home} — AI had ${best.ai} ${Math.round(Math.max(best.p, 1 - best.p) * 100)}%`, 540, 1110, 36, '#fff', 700); }
+    else fanText(x, ok.length === res.length && res.length ? 'Perfect week!' : 'On to next week', 540, 960, 54, '#fff', 800);
+    fanFooter(x);
+  });
+  fanPreview(url, `gridiron-pickem-week-${w}.png`, `My Week ${w} Pick’em: ${ok.length}-${res.length - ok.length} (Gridiron Lab)`);
+}
+function fanPreview(url, name, text) {
+  $('sheetIn').innerHTML = `<img src="${url}" alt="Share card preview" style="width:100%;border-radius:14px;display:block"><div class="row" style="margin-top:10px"><button class="pri" id="fanShare" style="flex:1">Share</button><button id="fanSave" style="flex:1">Save image</button></div><p class="note">Saved images go to Files/Downloads; use Share → Save Image to put it in Photos.</p>`;
+  showSheet('Share card');
+  const blob = () => fetch(url).then(r => r.blob());
+  const save = () => { const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => a.remove(), 500); };
+  $('fanSave').onclick = save;
+  $('fanShare').onclick = async () => { try { const f = new File([await blob()], name, { type: 'image/png' }); if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f], text }); return; } if (navigator.share) { await navigator.share({ text }); return; } save(); } catch (e) { if (e.name !== 'AbortError') save(); } };
+}
+// ---------- settings ----------
+function fanSettingsCard() {
+  return `<div class="card" id="fanSet"><h2 style="margin-top:0">My team & theme</h2><div class="row">${teamSel('fanTeam', FAN.team, 'My team')}</div>
+   <label class="row note" style="gap:6px;margin-top:8px"><input type="checkbox" id="fanTheme" style="min-height:auto;width:22px;height:22px" ${FAN.theme ? 'checked' : ''}> Use my team’s color as the app accent</label>
+   <div class="row" style="margin-top:8px"><button class="sm" id="fanWel">Show welcome screen</button></div></div>`;
+}
+// ---------- hooks (wrap existing views & functions) ----------
+{ const _home = VIEWS.home; VIEWS.home = async m => { const p = _home(m); let tries = 0; const iv = setInterval(() => { if (m.querySelector('h1') || ++tries > 100) { clearInterval(iv); if ((location.hash.slice(1) || 'home').split('-')[0] === 'home') fanHome(m); } }, 100); return p; };
+  const _data = VIEWS.data; VIEWS.data = async m => { await _data(m); const first = m.querySelector('.card'); const d = document.createElement('div'); d.innerHTML = fanSettingsCard(); if (first) first.before(d.firstElementChild); else m.prepend(d.firstElementChild);
+    $('fanTeam').onchange = e => { fanSetTeam(e.target.value); toast(e.target.value ? `My team: ${e.target.value}` : 'My team cleared'); };
+    $('fanTheme').onchange = e => { FAN.theme = e.target.checked; LS.set('teamTheme', FAN.theme); fanApplyTheme(); };
+    $('fanWel').onclick = () => fanWelcome(true); };
+  const _rs = renderSim; renderSim = function () { _rs(); const row = [...($('simOut')?.querySelectorAll('.row') || [])].pop(); if (row && !row.querySelector('#fanSimShare')) row.insertAdjacentHTML('beforeend', '<button id="fanSimShare" onclick="fanSimCard()">Share card</button>'); };
+  const _pr = pkReportTab; pkReportTab = async function (B) { await _pr(B); const sel = $('rwSel'); if (sel && !$('fanPkShare')) sel.insertAdjacentHTML('afterend', `<button class="sm" id="fanPkShare" onclick="fanPkCard(+$('rwSel').value)">Share card</button>`); };
+}
+fanApplyTheme(); loadTeams().then(fanApplyTheme).catch(() => {});
+setTimeout(() => fanWelcome(false), 1200);
 
 </script>
 </body>
