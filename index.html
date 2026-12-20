@@ -303,7 +303,7 @@ function GLsimulate(cfg, n, seed, progress) {
 <script>
 // ================= GRIDIRON LAB — CORE (data, models) =================
 'use strict';
-const VERSION = "4.0.0 (2026-12-20)";
+const VERSION = "4.1.0 (2026-12-20)";
 const SITE = 'https://site.api.espn.com/apis/site/v2/sports/football/nfl';
 const STAND = 'https://site.api.espn.com/apis/v2/sports/football/nfl/standings';
 const WEB = 'https://site.web.api.espn.com/apis/common/v3/sports/football/nfl';
@@ -751,7 +751,7 @@ function nvTrends(all) {
   const streaks = [], work = [];
   all.forEach(([t, d]) => { const C = n => d.cols.indexOf(n); d.players.forEach(p => { const g = p.g; if (!g.length) return; const v = (r, n) => r[C(n)] ?? 0; const st = test => { let s = 0; for (let i = g.length - 1; i >= 0; i--) { if (test(g[i])) s++; else break; } return s; };
     [['games with a TD', r => v(r, 'rushing_tds') + v(r, 'receiving_tds') > 0], ['100+ receiving yards', r => v(r, 'receiving_yards') >= 100], ['100+ rushing yards', r => v(r, 'rushing_yards') >= 100], ['games with a sack', r => v(r, 'def_sacks') > 0], ['games with an INT', r => v(r, 'def_interceptions') > 0], ['2+ passing TDs', r => v(r, 'passing_tds') >= 2]].forEach(([l, tst]) => { const s = st(tst); if (s >= 3) streaks.push({ t, n: p.name, pos: p.pos, l, s, last: g[g.length - 1][0] }); });
-    const k = ['DL', 'LB', 'DB'].includes(p.pos) ? 'defPct' : 'offPct'; const sn = g.map(r => r[C(k)]).filter(x => x != null); if (sn.length >= 6) { const a = mean(sn.slice(-3)), b = mean(sn.slice(0, -3)); if (Math.abs(a - b) >= .25 && Math.max(a, b) >= .5) work.push({ t, n: p.name, pos: p.pos, a, b }); } }); });
+    const k = ['DL', 'LB', 'DB', 'DE', 'DT', 'CB', 'S', 'SAF', 'OLB', 'ILB', 'MLB', 'FS', 'SS', 'NT'].includes(p.pos) ? 'defPct' : 'offPct'; const sn = g.map(r => r[C(k)]).filter(x => x != null); if (sn.length >= 6) { const a = mean(sn.slice(-3)), b = mean(sn.slice(0, -3)); if (Math.abs(a - b) >= .25 && Math.max(a, b) >= .5) work.push({ t, n: p.name, pos: p.pos, a, b }); } }); });
   const wk = NV.meta.week; const live = streaks.filter(s => s.last >= wk - 1).sort((x, y) => y.s - x.s).slice(0, 12);
   return `<h3>Active streaks</h3>${live.map(s => `<div class="game"><div>${logo(s.t)}<b>${esc(s.n)}</b> <span class="note">${esc(s.pos)}</span></div><span>${s.s} straight ${esc(s.l)}</span></div>`).join('') || '<p class="mut">None of 3+ games.</p>'}
    <h3>Biggest role changes (snap share, last 3 games vs before)</h3>${work.sort((x, y) => Math.abs(y.a - y.b) - Math.abs(x.a - x.b)).slice(0, 10).map(w => `<div class="game"><div>${logo(w.t)}<b>${esc(w.n)}</b> <span class="note">${esc(w.pos)}</span></div><span class="${w.a > w.b ? 'good' : 'bad'}">${pc(w.b, 0)} → ${pc(w.a, 0)}</span></div>`).join('') || '<p class="mut">No big changes.</p>'}
@@ -2331,7 +2331,7 @@ async function fanHome(m) {
     <div id="fanNV"></div></div></div>`;
   if (next) { $('fanSim').onclick = () => { LS.set('simsel', { ev: next.id }); location.hash = 'sim'; };
     loadSummary(next.id).then(s => { const el = $('fanInj'); if (!el) return; const L = (s.inj.find(x => x.team === a)?.list || []).filter(x => /out|doubtful/i.test(x.status)); el.innerHTML = L.length ? `Out/Doubtful: ${L.slice(0, 6).map(x => `${esc(x.pos)} ${esc(x.name)} (${esc(x.status)})`).join(', ')} ${tag('live')}` : 'No players listed Out or Doubtful for the next game.'; }).catch(() => { const el = $('fanInj'); if (el) el.textContent = 'Injury report unavailable right now.'; }); }
-  try { await nvLoad(['meta']); if (NV.meta) { const d = await nvPlayers(a); const el = $('fanNV'); if (d && el) { const html = nvTrends([[a, d]]); el.innerHTML = `<details style="margin-top:8px"><summary class="note" style="cursor:pointer">Player streaks & role changes</summary>${html}</details>`; } } } catch (e) {}
+  try { await nvLoad(['meta']); if (NV.meta) { const d = await nvPlayers(a); const el = $('fanNV'); if (d && el) { const html = nvTrends([[a, d]]); el.innerHTML = `<details style="margin-top:8px"><summary class="note" style="cursor:pointer">Player streaks & role changes</summary>${html}<p class="note"><a href="#streaks">All player streaks, every team →</a></p></details>`; } } } catch (e) {}
 }
 // ---------- share cards (canvas → PNG) ----------
 function fanImg(src) { return new Promise(res => { if (!src) return res(null); const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => res(i); i.onerror = () => res(null); i.src = src; setTimeout(() => res(null), 4000); }); }
@@ -3111,6 +3111,63 @@ async function cpkLeagueTab(B, m) {
 }
 const cpkErr = e => e.old ? 'Your Cloudflare worker needs the updated worker.js before college leaderboards can sync.' : /league mismatch/.test(e.message || '') ? 'That code belongs to an NFL league.' : (e.message || 'Request failed');
 
+// ================= NFL PLAYER STREAKS (league-wide, from nflverse weekly player logs) =================
+// A streak = consecutive games PLAYED meeting the mark (byes and missed games don't break or extend it).
+const STK_CATS = [
+  ['td', 'Scored a TD', 'g', (v) => v('rushing_tds') + v('receiving_tds') > 0],
+  ['pass250', '250+ passing yards', 'QB', (v) => v('passing_yards') >= 250],
+  ['pass2td', '2+ passing TDs', 'QB', (v) => v('passing_tds') >= 2],
+  ['noint', 'No INT thrown (15+ att)', 'QB', (v, a) => a('attempts') >= 15 && v('passing_interceptions') === 0],
+  ['rush60', '60+ rushing yards', 'g', (v) => v('rushing_yards') >= 60],
+  ['rush100', '100+ rushing yards', 'g', (v) => v('rushing_yards') >= 100],
+  ['rec5', '5+ catches', 'g', (v) => v('receptions') >= 5],
+  ['rec60', '60+ receiving yards', 'g', (v) => v('receiving_yards') >= 60],
+  ['rec100', '100+ receiving yards', 'g', (v) => v('receiving_yards') >= 100],
+  ['sack', 'Recorded a sack', 'D', (v) => v('def_sacks') > 0],
+  ['qbhit', '2+ QB hits', 'D', (v) => v('def_qb_hits') >= 2],
+  ['defint', 'Intercepted a pass', 'D', (v) => v('def_interceptions') > 0],
+  ['pd', 'Defended a pass', 'D', (v) => v('def_pass_defended') > 0],
+  ['fg', 'Perfect on field goals (1+ att)', 'K', (v, a) => a('fg_att') > 0 && v('fg_made') === v('fg_att')]
+];
+const STK_POS = [['all', 'All positions'], ['QB', 'QB'], ['RB', 'RB'], ['WR', 'WR'], ['TE', 'TE'], ['D', 'Defense'], ['K', 'K']];
+const stkPosOk = (pos, f) => f === 'all' || (f === 'D' ? ['DL', 'LB', 'DB', 'DE', 'DT', 'CB', 'S', 'SAF', 'OLB', 'ILB', 'MLB', 'FS', 'SS', 'NT'].includes(pos) : pos === f);
+function stkCompute(all) {
+  const out = [];
+  all.forEach(([t, d]) => { if (!d) return; const C = {}; d.cols.forEach((n, i) => C[n] = i);
+    d.players.forEach(p => { const g = (p.g || []).slice().sort((x, y) => x[0] - y[0]); if (!g.length) return;
+      STK_CATS.forEach(([k, l, grp, test]) => { let s = 0, hits = 0, last = null;
+        const T = r => test(n => r[C[n]] ?? 0, n => r[C[n]] ?? 0);
+        g.forEach(r => { if (T(r)) hits++; }); for (let i = g.length - 1; i >= 0; i--) { if (T(g[i])) s++; else break; }
+        // longest this season (for context)
+        let best = 0, run = 0; g.forEach(r => { if (T(r)) { run++; best = Math.max(best, run); } else run = 0; });
+        if (s >= 3) out.push({ t, id: p.id, n: p.name, pos: p.pos, k, l, s, best, hits, gp: g.length, last: g[g.length - 1][0], opp: g[g.length - 1][C.opponent_team] }); }); }); });
+  return out;
+}
+VIEWS.streaks = async m => {
+  const st = Object.assign({ team: 'all', pos: 'all', cat: 'all', active: true }, LS.get('stk:f', {}));
+  m.innerHTML = `<div class="note">Loading weekly logs for all 32 teams…</div><div class="prog"><i id="pg"></i></div>`;
+  await nvLoad(['meta']); if (!NV.meta) { m.innerHTML = naBox('Player streaks', 'The nflverse player data file isn’t available right now (it’s built by the repo’s data job). ' + esc(NV.err || '')); return; }
+  const teams = Object.keys(TM).sort(); const res = await pool(teams, 6, t => nvPlayers(t), p => prog(p)); if (location.hash.split('-')[0] !== '#streaks') return;
+  const all = teams.map((t, i) => [t, res[i] && !res[i].__err ? res[i] : null]); const failed = all.filter(x => !x[1]).map(x => x[0]);
+  const S = stkCompute(all), wk = NV.meta.week;
+  const draw = () => {
+    let L = S.filter(x => (st.team === 'all' || x.t === st.team) && stkPosOk(x.pos, st.pos) && (st.cat === 'all' || x.k === st.cat) && (!st.active || x.last >= wk - 1));
+    // one row per player per category, longest first; in "All" keep each player's best few
+    L.sort((a, b) => b.s - a.s || b.best - a.best || a.n.localeCompare(b.n));
+    const shown = L.slice(0, 150);
+    m.innerHTML = `<div class="row"><select id="stkT" style="flex:1" aria-label="Team"><option value="all">All teams</option>${teams.map(t => `<option ${t === st.team ? 'selected' : ''}>${t}</option>`).join('')}</select><select id="stkP" style="flex:1" aria-label="Position">${STK_POS.map(([v, l]) => `<option value="${v}" ${v === st.pos ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+     <div class="row" style="margin-top:6px"><select id="stkC" style="flex:1" aria-label="Streak type"><option value="all">All streak types</option>${STK_CATS.map(([k, l]) => `<option value="${k}" ${k === st.cat ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
+     <label class="row note" style="margin-top:8px;flex-wrap:nowrap"><input type="checkbox" id="stkA" class="cb" ${st.active ? 'checked' : ''}><span>Active only (alive through week ${wk})</span></label>
+     <div class="card">${shown.length ? shown.map(x => `<div class="game"><div>${logo(x.t)}<b>${esc(x.n)}</b> <span class="note">${esc(x.pos)} · ${esc(x.t)}</span><div class="note">${esc(x.l)} · ${x.hits} of ${x.gp} games this season${x.best > x.s ? ` · season best ${x.best}` : ''}${!st.active || x.last < wk - 1 ? ` · last game wk ${x.last}` : ''}</div></div><span class="badge good" style="white-space:nowrap">${x.s} straight</span></div>`).join('') : '<p class="mut">No streaks of 3+ games match these filters.</p>'}
+     ${L.length > shown.length ? `<p class="note">Showing the top ${shown.length} of ${L.length}. Narrow by team, position or type to see the rest.</p>` : ''}</div>
+     <p class="note">Streak = consecutive games played (byes and missed games are skipped). Minimum 3 games. nflverse weekly stats ${tag('hist')} · ${esc(nvAgo())}.${failed.length ? ` <span class="warn">Couldn’t load: ${failed.join(', ')}.</span>` : ''}</p>`;
+    const save = () => { LS.set('stk:f', st); draw(); };
+    $('stkT').onchange = e => { st.team = e.target.value; save(); }; $('stkP').onchange = e => { st.pos = e.target.value; save(); };
+    $('stkC').onchange = e => { st.cat = e.target.value; save(); }; $('stkA').onchange = e => { st.active = e.target.checked; save(); };
+  };
+  draw();
+};
+
 // ================= GRIDIRON LAB — LEAGUE SHELL: one app, two leagues (NFL / CFB) =================
 // Hash scheme: NFL screens keep their original hashes (#home, #scores, #teams-KC …) so every existing link and bookmark still works.
 // College screens use #cfb-<route>. The league is read from the hash, so a slow NFL task finishing late can never draw over a college screen.
@@ -3118,7 +3175,7 @@ const LG_ROUTES = {
   nfl: [['home', 'NFL Home', 'home'], ['scores', 'Games', 'scores'],
     ['sim', 'Matchup Simulator', 'predict', 'Simulator'], ['whatif', 'What-If', 'predict', 'What-If'], ['proj', 'Player Projections', 'predict', 'Player projections'], ['model', 'Model Record', 'predict', 'Model record'],
     ['standings', 'Standings & Playoffs', 'standings', 'Standings & playoffs'], ['history', 'History', 'standings', 'History'],
-    ['teams', 'Teams', 'stats', 'Teams'], ['players', 'Players', 'stats', 'Players'], ['qb', 'Quarterbacks', 'stats', 'QBs'], ['offense', 'Offense', 'stats', 'Offense'], ['defense', 'Defense', 'stats', 'Defense'], ['injuries', 'Injuries', 'stats', 'Injuries'], ['coaches', 'Coaches', 'stats', 'Coaches'],
+    ['teams', 'Teams', 'stats', 'Teams'], ['streaks', 'Player Streaks', 'stats', 'Streaks'], ['players', 'Players', 'stats', 'Players'], ['qb', 'Quarterbacks', 'stats', 'QBs'], ['offense', 'Offense', 'stats', 'Offense'], ['defense', 'Defense', 'stats', 'Defense'], ['injuries', 'Injuries', 'stats', 'Injuries'], ['coaches', 'Coaches', 'stats', 'Coaches'],
     ['pickem', 'NFL Pick’em', 'pickem'], ['data', 'Settings & Data', 'settings']],
   cfb: [['home', 'College Football', 'home'], ['scores', 'Games', 'scores'],
     ['sim', 'Matchup Simulator', 'predict', 'Simulator'], ['predict', 'Week Predictions', 'predict', 'This week'], ['modelrec', 'Model Record', 'predict', 'Model record'],
