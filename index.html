@@ -352,7 +352,7 @@ function GLsimulate(cfg, n, seed, progress) {
 <script>
 // ================= GRIDIRON LAB — CORE (data, models) =================
 'use strict';
-const VERSION = "4.5.0 (2026-12-20)";
+const VERSION = "4.5.1 (2026-12-20)";
 const SITE = 'https://site.api.espn.com/apis/site/v2/sports/football/nfl';
 const STAND = 'https://site.api.espn.com/apis/v2/sports/football/nfl/standings';
 const WEB = 'https://site.web.api.espn.com/apis/common/v3/sports/football/nfl';
@@ -1097,7 +1097,8 @@ async function matchupContext(M, year, warn = []) {
   const [dh, da] = await Promise.all([loadDepth(M.hid).catch(e => (warn.push('Depth chart ' + M.home + ': ' + e.message), null)), loadDepth(M.aid).catch(e => (warn.push('Depth chart ' + M.away + ': ' + e.message), null))]);
   const injH = sum_?.inj.find(t => t.team === M.home)?.list || [], injA = sum_?.inj.find(t => t.team === M.away)?.list || [];
   const played = sum_?.played && (sum_.state === 'in' || sum_.state === 'post') ? new Set(sum_.played) : null;
-  M.avCtx = { h: { report: avReportFor(sum_, M.home, M.date), played, gameDate: M.date }, a: { report: avReportFor(sum_, M.away, M.date), played, gameDate: M.date } };
+  const gst = sum_?.state || 'pre'; const [grH, grA] = await Promise.all([avGameRoster('nfl', M.eventId, M.hid, gst, M.date), avGameRoster('nfl', M.eventId, M.aid, gst, M.date)]);
+  M.avCtx = { h: { lg: 'nfl', report: avReportFor(sum_, M.home, M.date), played, gameDate: M.date, state: gst, gameRoster: grH }, a: { lg: 'nfl', report: avReportFor(sum_, M.away, M.date), played, gameDate: M.date, state: gst, gameRoster: grA } };
   M.inj = { h: injH, a: injA }; M.miss = { h: missingStarters(dh, M.avCtx.h.report, M.avCtx.h), a: missingStarters(da, M.avCtx.a.report, M.avCtx.a) }; M.depth = { h: dh, a: da };
   M.backupQB = {}; M.qbOutInj = {};
   const career = ps => { let att = 0, cmp = 0, yds = 0, ints = 0; if (ps) Object.values(ps).forEach(y => { const p = y.passing; if (p) { att += p.passingAttempts || 0; cmp += p.completions || 0; yds += p.passingYards || 0; ints += p.interceptions || 0; } }); return { att, cmp: att ? cmp / att : .6, ypComp: cmp ? yds / cmp : 10, intR: att ? ints / att : .03 }; };
@@ -1211,8 +1212,9 @@ async function windCheck(btn) { btn.disabled = true; const out = NOW.events.filt
 async function injuryWatch(evs) {
   const el = $('injw'); busy(el, 'Loading injury reports…');
   const rs = await pool(evs, 5, g => loadSummary(g.id), p => prog(p));
+  const outs = await Promise.all(evs.map((g, i) => rs[i] && !rs[i].__err ? Promise.all([g.home, g.away].map(t => avTeamOuts('nfl', g, t, TM[t]?.id, rs[i]).then(L => L.map(x => Object.assign({ team: t }, x))))).then(x => x.flat()) : []));
   el.innerHTML = evs.map((g, i) => { const r = rs[i]; if (!r || r.__err) return `<div class="game"><div>${esc(g.away)} @ ${esc(g.home)}</div><span class="bad note">failed</span></div>`;
-    const key = r.inj.flatMap(t => t.list.filter(x => /out|doubtful/i.test(x.status)).map(x => `${t.team} ${x.pos} ${x.name} (${x.status})`));
+    const key = outs[i].map(x => `${x.team} ${x.pos} ${x.name} (${x.av.label})`);
     return `<div class="game"><div>${esc(g.away)} @ ${esc(g.home)}<div class="note">${esc(key.slice(0, 6).join(' · ') || 'No Out/Doubtful players listed')}</div></div><span class="note">${sum(r.inj.map(t => t.list.length))} listed</span></div>`; }).join('') + `<p class="note">Source: ESPN game summaries ${tag('live')} · retrieved ${fmtTime(Date.now())}. Full lists in <a href="#injuries">Injury Center</a>.</p>`;
 }
 function trends() {
@@ -1640,12 +1642,13 @@ VIEWS.coaches = async m => {
 
 // ---------- INJURY CENTER ----------
 VIEWS.injuries = async m => {
-  const cur = await loadCurrent(); m.innerHTML = `<div class="card"><div class="row"><select id="iF"><option value="">All statuses</option><option>Out</option><option>Doubtful</option><option>Questionable</option><option>Injured Reserve</option></select>${teamSel('iT', '', 'All teams')}</div></div><div id="iOut"></div>`;
+  const cur = await loadCurrent(); m.innerHTML = `<div class="card"><div class="row"><select id="iF"><option value="">All statuses</option><option>Out</option><option>Doubtful</option><option>Questionable</option><option>Inactive</option><option>Injured Reserve</option><option>Active</option></select>${teamSel('iT', '', 'All teams')}</div></div><div id="iOut"></div>`;
   const el = $('iOut'); busy(el, 'Loading this week’s game injury reports…'); const rs = await pool(cur.events, 5, g => loadSummary(g.id), p => prog(p));
-  const all = []; cur.events.forEach((g, i) => { const r = rs[i]; if (r && !r.__err) r.inj.forEach(t => t.list.forEach(x => all.push(Object.assign({ team: t.team, game: `${g.away} @ ${g.home}` }, x)))); });
+  const all = []; const ctxs = await Promise.all(cur.events.map((g, i) => { const r = rs[i] && !rs[i].__err ? rs[i] : null; return Promise.all([g.home, g.away].map(t => avGameCtx('nfl', g, t, TM[t]?.id, r))); }));
+  cur.events.forEach((g, i) => { const r = rs[i]; if (!r || r.__err) return; r.inj.forEach(t => { const c = ctxs[i][t.team === g.home ? 0 : 1]; const R = avResolveList(t.list, c); R.cur.forEach(x => all.push(Object.assign({ team: t.team, game: `${g.away} @ ${g.home}` }, x))); R.old.forEach(x => all.push(Object.assign({ team: t.team, game: `${g.away} @ ${g.home}`, stale: true }, x))); }); });
   const fails = rs.filter(r => r?.__err).length;
-  const draw = () => { const f = $('iF').value, tm = $('iT').value; const xs = all.filter(x => (!f || x.status.toLowerCase().startsWith(f.toLowerCase())) && (!tm || x.team === tm)); const by = {}; xs.forEach(x => (by[x.team] = by[x.team] || []).push(x));
-    el.innerHTML = (fails ? `<div class="na">${fails} game reports failed to load.</div>` : '') + Object.entries(by).map(([t, l]) => `<details class="card" open><summary>${logo(t)}${esc(t)} · ${l.length}</summary>${l.map(x => `<div class="game"><div><b>${esc(x.name)}</b> <span class="note">${esc(x.pos)}</span><div class="note">${esc(x.detail || '')}${x.ret ? ' · est. return ' + esc(x.ret) : ''} · updated ${fmtTime(x.date)}</div></div><b class="${/out|reserve/i.test(x.status) ? 'bad' : /doubt/i.test(x.status) ? 'warn' : ''}">${esc(x.status)}</b></div>`).join('')}</details>`).join('') + `<p class="note">ESPN game summaries ${tag('live')} · retrieved ${fmtTime(Date.now())}. Snap-count restrictions and practice participation aren’t in this feed. Impact estimates are in the Matchup Simulator (full-strength vs injury-adjusted).</p>`; };
+  const draw = () => { const f = $('iF').value, tm = $('iT').value; const xs = all.filter(x => !x.stale && (!f || x.av.label.toLowerCase().startsWith(f === 'Injured Reserve' ? 'ir' : f.toLowerCase())) && (!tm || x.team === tm)); const by = {}; xs.forEach(x => (by[x.team] = by[x.team] || []).push(x)); const olds = all.filter(x => x.stale && (!tm || x.team === tm));
+    el.innerHTML = (fails ? `<div class="na">${fails} game reports failed to load.</div>` : '') + Object.entries(by).map(([t, l]) => `<details class="card" open><summary>${logo(t)}${esc(t)} · ${l.length}</summary>${l.map(x => `<div class="game"><div><b>${esc(x.name)}</b> <span class="note">${esc(x.pos)}</span><div class="note">${esc(x.detail || '')}${x.ret ? ' · est. return ' + esc(x.ret) : ''}</div><div class="note">${avSrc(x.av)}${x.status && x.status !== x.av.label ? ' · report listed “' + esc(x.status) + '”' : ''}</div></div>${avChip(x.av)}</div>`).join('')}</details>`).join('') + (olds.length ? `<details class="card"><summary>${olds.length} older injury entr${olds.length === 1 ? 'y' : 'ies'} in ESPN’s feed — not current for this week</summary>${olds.map(x => `<div class="note">${esc(x.team)} · ${esc(x.name)} ${esc(x.pos || '')}: “${esc(x.status)}” ${x.date ? 'dated ' + esc(new Date(x.date).toLocaleDateString([], { month: 'short', day: 'numeric' })) : '(undated)'} → ${esc(x.av.label)}</div>`).join('')}</details>` : '') + `<p class="note">ESPN game summaries ${tag('live')} · retrieved ${fmtTime(Date.now())}. Snap-count restrictions and practice participation aren’t in this feed. Impact estimates are in the Matchup Simulator (full-strength vs injury-adjusted).</p>`; };
   $('iF').onchange = draw; $('iT').onchange = draw; draw();
 };
 
@@ -2044,9 +2047,9 @@ function pkPicksTab(B) {
 async function pkDetails(g) {
   const el = $('det-' + g.id); if (!el) return; if (el.innerHTML) { el.innerHTML = ''; return; } el.innerHTML = '<div class="sk"></div>';
   const [dh, da, sum] = await Promise.all([loadDepth(g.hid).catch(() => null), loadDepth(g.aid).catch(() => null), loadSummary(g.id).catch(() => null)]);
-  const qb = d => (d?.groups || []).flatMap(x => x.slots.qb ? x.slots.qb.ath : [])[0]; const inj = t => (sum?.inj.find(x => x.team === t)?.list || []).filter(x => /out|doubtful|reserve/i.test(x.status));
+  const qb = d => (d?.groups || []).flatMap(x => x.slots.qb ? x.slots.qb.ath : [])[0]; const outsBy = {}; await Promise.all([g.home, g.away].map(async t => { outsBy[t] = await avTeamOuts('nfl', g, t, TM[t]?.id, sum).catch(() => []); })); const inj = t => outsBy[t] || [];
   let mc = null; try { mc = await pkMC('B', false); } catch (e) {}
-  const line = t => { const q = t === g.home ? qb(dh) : qb(da); const i = inj(t); const qa = q ? avResolve({ id: q.id, name: q.name, inj: q.inj, injDate: q.injDate }, { report: avReportFor(sum, t, g.date), gameDate: g.date }) : null; return `<div style="margin:6px 0"><b>${logo(t)}${esc(t)}</b> <span class="note">QB1: ${esc(q?.name || '—')}${qa && !['none', 'act', 'na'].includes(qa.k) ? ' (' + esc(qa.label) + ')' : ''}</span><div class="note">${i.length ? 'Out/Doubtful: ' + i.slice(0, 6).map(x => `${esc(x.pos)} ${esc(x.name)} (${esc(x.status)})`).join(', ') : 'No Out/Doubtful players listed'}</div>${mc ? `<div class="note">Playoff chance now: <b style="color:var(--ink)">${pc(mc.teams[t].po, 0)}</b> · division ${pc(mc.teams[t].div, 0)} ${tag('model')}</div>` : ''}</div>`; };
+  const line = t => { const q = t === g.home ? qb(dh) : qb(da); const i = inj(t); const qa = q ? avResolve({ id: q.id, name: q.name, inj: q.inj, injDate: q.injDate }, { lg: 'nfl', report: avReportFor(sum, t, g.date), gameDate: g.date, state: g.state || (g.done ? 'post' : 'pre'), played: sum?.played && g.state !== 'pre' ? new Set(sum.played) : null }) : null; return `<div style="margin:6px 0"><b>${logo(t)}${esc(t)}</b> <span class="note">QB1: ${esc(q?.name || '—')}${qa && !['none', 'act', 'na'].includes(qa.k) ? ' (' + esc(qa.label) + ')' : ''}</span><div class="note">${i.length ? 'Out/Doubtful: ' + avOutsTxt(i) : 'No Out/Doubtful players listed'}</div>${mc ? `<div class="note">Playoff chance now: <b style="color:var(--ink)">${pc(mc.teams[t].po, 0)}</b> · division ${pc(mc.teams[t].div, 0)} ${tag('model')}</div>` : ''}</div>`; };
   el.innerHTML = `<div style="border-top:1px solid var(--line);margin-top:8px;padding-top:6px">${line(g.away)}${line(g.home)}<p class="note">Depth chart & injuries: ESPN ${tag('live')}.</p></div>`;
 }
 // ----- Stats -----
@@ -2385,7 +2388,7 @@ async function fanHome(m) {
      <div class="row" style="margin-top:8px"><button class="sm pri" id="fanSim">Simulate next game</button>${PK.picks[next.id] ? `<span class="note">Your pick: <b style="color:var(--ink)">${esc(PK.picks[next.id].team)}</b></span>` : `<a class="chip" href="#pickem">Make your pick</a>`}</div>` : '<p class="note">No remaining regular-season games.</p>'}
     <div id="fanNV"></div></div></div>`;
   if (next) { $('fanSim').onclick = () => { LS.set('simsel', { ev: next.id }); location.hash = 'sim'; };
-    loadSummary(next.id).then(s => { const el = $('fanInj'); if (!el) return; const L = (s.inj.find(x => x.team === a)?.list || []).filter(x => /out|doubtful/i.test(x.status)); el.innerHTML = L.length ? `Out/Doubtful: ${L.slice(0, 6).map(x => `${esc(x.pos)} ${esc(x.name)} (${esc(x.status)})`).join(', ')} ${tag('live')}` : 'No players listed Out or Doubtful for the next game.'; }).catch(() => { const el = $('fanInj'); if (el) el.textContent = 'Injury report unavailable right now.'; }); }
+    loadSummary(next.id).then(async s => { const L = await avTeamOuts('nfl', next, a, TM[a]?.id, s); const el = $('fanInj'); if (!el) return; el.innerHTML = L.length ? `Out/Doubtful: ${avOutsTxt(L)} ${tag('live')}` : 'No players listed Out or Doubtful for the next game.'; }).catch(() => { const el = $('fanInj'); if (el) el.textContent = 'Injury report unavailable right now.'; }); }
   try { await nvLoad(['meta']); if (NV.meta) { const d = await nvPlayers(a); const el = $('fanNV'); if (d && el) { const html = nvTrends([[a, d]]); el.innerHTML = `<details style="margin-top:8px"><summary class="note" style="cursor:pointer">Player streaks & role changes</summary>${html}<p class="note"><a href="#streaks">All player streaks, every team →</a></p></details>`; } } } catch (e) {}
 }
 // ---------- share cards (canvas → PNG) ----------
@@ -2467,19 +2470,22 @@ setTimeout(() => fanWelcome(false), 1200);
 
 </script>
 <script>
-// ================= AVAILABILITY — one source of truth for player status (NFL + college) =================
-// Why this exists: the app used to fall back to ESPN's depth-chart/roster "injuries" field whenever a player wasn't on the
-// current game report. That field keeps OLD entries (a player Out three weeks ago still reads "Out"), and the code took the
-// FIRST entry rather than the newest. Result: healthy, dressed players shown as OUT. Resolution order now:
-//   1. Recorded stats in this game (live/final box score)  → Active (played)
-//   2. Official roster status: IR / PUP / NFI / Suspended / Reserve / Practice squad
-//   3. Official game injury report (when it's been released for that team) — not listed = "No designation"
-//   4. ESPN injury feed, only if dated within 9 days of the game (stale entries are ignored)
-//   5. Roster status "Active" with no current injury → Active (roster)
-//   6. Otherwise N/A — missing information is NEVER treated as Out.
+// ================= AVAILABILITY — one source of truth for player status (NFL + college), v3 =================
+// INJURY STATUS (a designation on a report) and GAME AVAILABILITY (dressed / inactive for a specific game) are different facts.
+// Root cause of the "Drew Allar OUT" class of bug: ESPN's game-feed injury list is a snapshot of each team's injury entries and can
+// contain OLD entries; the Injury Center and Game Center printed that raw status, and the resolver trusted report entries without
+// checking their date. Fix: every screen goes through avResolve(), and sources are ranked with timestamps checked:
+//   1. Official game-day roster for THIS game (ESPN: active = dressed / inactive)        → Active or Inactive (authoritative)
+//   2. Recorded stats in this game                                                         → Active
+//   3. Official roster status (IR / PUP / NFI / Suspended / Reserve / Practice squad) — current & upcoming games only
+//   4. Injury-report entry for this game, dated 0–10 days before kickoff (older entries are ignored as stale)
+//   5. ESPN injury feed entry dated within 9 days of the game
+//   6. Upcoming game, on the active roster, not on the released report                     → Active (no designation)
+//   7. Anything else                                                                        → Unknown. Missing data NEVER becomes Out.
+// Not starting, zero snaps, zero stats, or an earlier designation never make a player Out.
 const AV_T = [
   ['act', 'Active', /^active$/i, 1, 'good'],
-  ['ir', 'Injured Reserve', /injured reserve|^ir\b|^ir-|reserve\/injured/i, 0, 'bad'],
+  ['ir', 'IR', /injured reserve|^ir\b|^ir-|reserve\/injured/i, 0, 'bad'],
   ['pup', 'PUP', /physically unable|^pup\b/i, 0, 'bad'],
   ['nfi', 'Non-football injury', /non[- ]?football|^nfi\b/i, 0, 'bad'],
   ['susp', 'Suspended', /suspen/i, 0, 'bad'],
@@ -2492,40 +2498,78 @@ const AV_T = [
   ['prob', 'Probable', /^probable|^p$/i, .95, ''],
   ['dtd', 'Day-to-day', /day[- ]?to[- ]?day/i, .8, 'warn']
 ];
+const AV_REPORT_MAX_AGE = 6 * 864e5, AV_FEED_MAX_AGE = 6 * 864e5; // a weekly report is only about the next game: older entries belong to an earlier game
 function avNorm(raw) { const s = String(raw || '').trim(); if (!s) return null; for (const [k, label, re, play, cls] of AV_T) if (re.test(s)) return { k, label, play, cls, raw: s }; return { k: 'other', label: s, play: null, cls: '', raw: s }; }
-// newest entry from an ESPN injuries[] array (entries carry a date; order is not guaranteed)
 function avLatest(arr) { const L = (arr || []).filter(i => i && (i.status || i.type?.description)).map(i => ({ status: i.status || i.type?.description, date: i.date || null })); L.sort((a, b) => (b.date ? Date.parse(b.date) : 0) - (a.date ? Date.parse(a.date) : 0)); return L[0] || null; }
-// ctx: { report: [{id,name,status,date}] | null (null = no report released/available), played: Set|null, gameDate, lg }
+const AV_UNKNOWN = src => ({ k: 'na', label: 'Unknown', play: null, cls: '', src: src || 'No reliable status for this game', date: null });
+// Is a report entry about THIS game? Dated from 6 days before kickoff up to kickoff (+6h for late updates). Undated entries can't be verified.
+function avEntryFresh(e, gameDate) { if (!e || !e.date) return false; const t = Date.parse(e.date), g = gameDate ? Date.parse(gameDate) : Date.now(); if (!isFinite(t)) return false; return t >= g - AV_REPORT_MAX_AGE && t <= g + 6 * 36e5; }
+// ctx: { report: [{id,name,status,date}] | null, gameRoster: Map(id → {active, dnp}) | null, played: Set | null, gameDate, state: 'pre'|'in'|'post', lg }
 function avResolve(p, ctx = {}) {
-  const fin = (s, src, date) => Object.assign({}, s, { src, date: date || null });
-  if (ctx.played && p.id && ctx.played.has(String(p.id))) return fin({ k: 'act', label: 'Active', play: 1, cls: 'good' }, 'Recorded stats in this game');
-  const rs = avNorm(p.rosterStatus); if (rs && rs.play === 0) return fin(rs, 'Team roster status');
+  const fin = (s, src, date) => Object.assign({}, s, { src, date: date || null }); const id = p.id ? String(p.id) : '';
+  const gr = ctx.gameRoster && id ? ctx.gameRoster.get(id) : null;
+  if (gr && gr.active === true) return fin({ k: 'act', label: 'Active', play: 1, cls: 'good' }, gr.dnp ? 'Dressed for this game (official game-day roster) — did not play' : 'Dressed for this game (official game-day roster)');
+  if (gr && gr.active === false) return fin({ k: 'inact', label: 'Inactive', play: 0, cls: 'bad' }, 'Inactive for this game (official game-day roster)');
+  if (ctx.played && id && ctx.played.has(id)) return fin({ k: 'act', label: 'Active', play: 1, cls: 'good' }, 'Recorded stats in this game');
+  const past = ctx.state === 'post';
+  const rs = avNorm(p.rosterStatus); if (rs && rs.play === 0 && !past) return fin(rs, 'Team roster status (current)');
   if (Array.isArray(ctx.report)) {
-    const e = ctx.report.find(x => x.id && p.id && String(x.id) === String(p.id)) || (!p.id || !ctx.report.some(x => x.id) ? ctx.report.find(x => x.name && x.name === p.name) : null);
-    if (e) { const n = avNorm(e.status); if (n) return fin(n, 'Official game injury report', e.date); }
-    return fin({ k: 'none', label: 'No designation', play: 1, cls: 'good' }, 'Not on this game’s injury report');
+    const mine = ctx.report.filter(x => (x.id && id && String(x.id) === id) || (!x.id && x.name && x.name === p.name));
+    const dated = mine.filter(x => x.date && isFinite(Date.parse(x.date))), undated = mine.filter(x => !(x.date && isFinite(Date.parse(x.date))));
+    const fresh = dated.filter(x => avEntryFresh(x, ctx.gameDate)).sort((a, b) => Date.parse(b.date) - Date.parse(a.date))[0];
+    if (fresh) { const n = avNorm(fresh.status); if (n) return fin(n, past || ctx.state === 'in' ? 'Pregame injury report (game-day roster not available)' : 'Official injury report for this game', fresh.date); }
+    // long-term lists (IR / PUP / NFI / suspension) stay in force until the player is reinstated
+    const lt = mine.map(x => ({ x, n: avNorm(x.status) })).filter(o => o.n && ['ir', 'pup', 'nfi', 'susp'].includes(o.n.k)).sort((a, b) => (Date.parse(b.x.date) || 0) - (Date.parse(a.x.date) || 0))[0];
+    if (lt && !past) return fin(lt.n, 'Injury list — long-term status', lt.x.date);
+    if (undated.length && !dated.length) { const n = avNorm(undated[0].status); if (n) return fin(n, 'This game’s injury list (ESPN gave no date)'); }
+    if (!past && ctx.state !== 'in') { if (mine.length) { const o = dated.sort((a, b) => Date.parse(b.date) - Date.parse(a.date))[0]; return Object.assign(AV_UNKNOWN(`Last entry (“${o.status}”, ${new Date(o.date).toLocaleDateString([], { month: 'short', day: 'numeric' })}) is from an earlier game — not on this week’s report`), { stale: true }); }
+      return fin({ k: 'none', label: 'Active', play: 1, cls: 'good' }, 'Not on this game’s injury report'); }
   }
   const ref = ctx.gameDate ? Date.parse(ctx.gameDate) : Date.now();
-  if (p.inj && p.injDate && Math.abs(ref - Date.parse(p.injDate)) <= 9 * 864e5) { const n = avNorm(p.inj); if (n) return fin(n, 'ESPN injury feed', p.injDate); }
-  if (rs && rs.k === 'act') return fin({ k: 'act', label: 'Active', play: 1, cls: 'good' }, 'Team roster status (no current injury listed)');
-  return { k: 'na', label: 'N/A', play: null, cls: '', src: ctx.lg === 'cfb' ? 'College programs aren’t required to publish injury reports' : 'No reliable status available', date: null };
+  if (p.inj && p.injDate && Math.abs(ref - Date.parse(p.injDate)) <= AV_FEED_MAX_AGE && !past) { const n = avNorm(p.inj); if (n) return fin(n, 'ESPN injury feed', p.injDate); }
+  if (rs && rs.k === 'act' && !past) return fin({ k: 'act', label: 'Active', play: 1, cls: 'good' }, 'On the active roster; no current injury designation');
+  return AV_UNKNOWN(ctx.lg === 'cfb' ? 'College programs rarely publish injury or game-day roster data' : past ? 'No game-day roster or stats for this player in this game' : 'No reliable status available');
 }
 const avOut = a => !!a && a.play === 0;
-const avMissing = a => !!a && (a.play === 0 || a.k === 'doubt'); // used to drop a starter from the simulation
+const avMissing = a => !!a && (a.play === 0 || a.k === 'doubt'); // simulation drops a starter only when he's out or doubtful
 const avChip = a => a ? `<span class="avc ${a.cls || ''}" title="${esc((a.src || '') + (a.date ? ' · ' + new Date(a.date).toLocaleDateString() : ''))}">${esc(a.label)}</span>` : '';
-const avSrc = a => a ? `${esc(a.src || '')}${a.date ? ' · updated ' + esc(new Date(a.date).toLocaleDateString([], { month: 'short', day: 'numeric' })) : ''}` : '';
-// Report is "available" for a team when it lists someone, or kickoff is within 4 days (NFL reports come out Wed–Fri).
+const avSrc = a => a ? `${esc(a.src || '')}${a.date ? ' · ' + esc(new Date(a.date).toLocaleDateString([], { month: 'short', day: 'numeric' })) : ''}` : '';
+// Report for one team, only when released (lists someone, or kickoff within 4 days). Entries keep their dates; avResolve decides freshness.
 function avReportFor(sum_, team, gameDate) { if (!sum_) return null; const L = sum_.inj?.find(t => t.team === team)?.list || []; const days = gameDate ? (Date.parse(gameDate) - Date.now()) / 864e5 : 99; return L.length || days <= 4 ? L : null; }
-// Context for a team's current/next game (NFL): official report + who has played if the game is live/final.
+// ---- official game-day roster (ESPN core API): active (dressed) / inactive per player, published ~90 min before kickoff ----
+async function avGameRoster(lg, eid, teamId, state, gameDate) {
+  if (!eid || !teamId) return null; const t0 = gameDate ? Date.parse(gameDate) : 0; if (state === 'pre' && t0 && t0 - Date.now() > 2.5 * 36e5) return null; // not published yet
+  const base = lg === 'cfb' ? 'https://sports.core.api.espn.com/v2/sports/football/leagues/college-football' : CORE;
+  try { const j = await cached(`gr:${lg}:${eid}:${teamId}`, state === 'post' ? 30 * 864e5 : 5 * 6e4, () => getJSON(`${base}/events/${eid}/competitions/${eid}/competitors/${teamId}/roster?limit=200`));
+    const m = new Map(); (j.entries || []).forEach(e => { const pid = String(e.playerId || (e.athlete?.$ref || '').match(/athletes\/(\d+)/)?.[1] || ''); if (!pid || typeof e.active !== 'boolean') return; m.set(pid, { active: e.active, dnp: !!e.didNotPlay, starter: !!e.starter }); });
+    return m.size ? m : null; } catch (e) { return null; }
+}
+// Full context for one team in one game
+async function avGameCtx(lg, g, team, teamId, sum_) {
+  const state = g.state || (g.done ? 'post' : 'pre'); const rep = avReportFor(sum_, team, g.date);
+  const played = (state === 'in' || state === 'post') && sum_?.played ? new Set(sum_.played) : null;
+  return { lg, report: rep, played, gameDate: g.date, state, gameRoster: await avGameRoster(lg, g.id, teamId, state, g.date), game: g };
+}
 async function avTeamCtx(abbr) {
   try { const cur = await loadCurrent(); const g = (cur.events || []).find(e => e.home === abbr || e.away === abbr); if (!g) return { report: null, played: null, gameDate: null, game: null };
-    const s = await loadSummary(g.id).catch(() => null); const live = g.state === 'in' || g.state === 'post';
-    return { report: avReportFor(s, abbr, g.date), played: live && s?.played ? new Set(s.played) : null, gameDate: g.date, game: g };
+    const s = await loadSummary(g.id).catch(() => null); return avGameCtx('nfl', g, abbr, TM[abbr]?.id, s);
   } catch (e) { return { report: null, played: null, gameDate: null, game: null }; }
 }
+// Injury list for one team in one game, resolved — used by the Injury Center and the Game Center so they can never disagree with the rest of the app.
+function avResolveList(list, ctx) { const cur = [], old = []; const seen = new Set();
+  (list || []).forEach(x => { const key = x.id || x.name; if (seen.has(key)) return; seen.add(key); const a = avResolve({ id: x.id, name: x.name }, ctx);
+    (a.stale ? old : cur).push(Object.assign({}, x, { av: a })); });
+  return { cur, old }; }
+// Players on one team's report who are really unavailable for this game (Out / Inactive / IR / Doubtful), after resolution.
+async function avTeamOuts(lg, g, team, teamId, sum_) { const L = sum_?.inj?.find(t => t.team === team)?.list || []; if (!L.length) return []; const c = await avGameCtx(lg, g, team, teamId, sum_); c.report = L;
+  return avResolveList(L, c).cur.filter(x => avMissing(x.av)); }
+const avOutsTxt = L => L.slice(0, 6).map(x => `${esc(x.pos || '')} ${esc(x.name)} (${esc(x.av.label)})`).join(', ');
+function avListHTML(R, withDetail) { const row = x => `<div class="game"><div><b>${esc(x.name)}</b> <span class="note">${esc(x.pos || '')}</span>${withDetail && (x.detail || x.ret) ? `<div class="note">${esc(x.detail || '')}${x.ret ? ' · est. return ' + esc(x.ret) : ''}</div>` : ''}<div class="note">${avSrc(x.av)}${x.status && x.av.label !== x.status && !/^(out|questionable|doubtful)$/i.test(x.av.label) ? ` · report listed: ${esc(x.status)}${x.date ? ' (' + esc(new Date(x.date).toLocaleDateString([], { month: 'short', day: 'numeric' })) + ')' : ''}` : ''}</div></div>${avChip(x.av)}</div>`;
+  return (R.cur.length ? R.cur.map(row).join('') : '<p class="mut">No current designations.</p>') + (R.old.length ? `<details class="note" style="margin-top:6px"><summary>${R.old.length} older entr${R.old.length === 1 ? 'y' : 'ies'} — not current for this game</summary>${R.old.map(x => `<div class="note">${esc(x.name)} ${esc(x.pos || '')}: “${esc(x.status)}” ${x.date ? 'from ' + esc(new Date(x.date).toLocaleDateString([], { month: 'short', day: 'numeric' })) : '(undated)'} → now ${esc(x.av.label)}</div>`).join('')}</details>` : ''); }
+
 // One-time cleanup: cached rosters/depth charts/game summaries saved by older versions lack injury dates and the
 // "played" list, so they're dropped once and refetched (prevents an old cached status overriding newer information).
-try { if (LS.get('avv', 0) < 2) { const ks = []; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (/^gl:c:(ro|dc|sum|cfb:ro):/.test(k)) ks.push(k); } ks.forEach(k => localStorage.removeItem(k)); LS.set('avv', 2); } } catch (e) {}
+try { if (LS.get('avv', 0) < 3) { const ks = []; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (/^gl:c:(ro|dc|sum|cfb:ro|cfb:game|gr):/.test(k)) ks.push(k); } ks.forEach(k => localStorage.removeItem(k)); LS.set('avv', 3); } } catch (e) {}
 
 // ================= GL SCORE ENGINE — team scoring model for NFL and college (calibrated separately) =================
 // Each team gets an OFFENSE and a DEFENSE rating in points vs league average, fitted by weighted ridge regression on every
@@ -3596,7 +3640,8 @@ async function plStats(lg, pid) { if (lg === 'cfb') return cached('cfb:ps2:' + p
 // one shared availability context for the whole NFL week (same game reports the simulator and Injury Center use)
 const AVC = { t: 0, by: null };
 async function avCtxAll() { if (AVC.by && Date.now() - AVC.t < 5 * 6e4) return AVC.by; const cur = await loadCurrent(); const rs = await pool(cur.events || [], 5, g => loadSummary(g.id)); const by = {};
-  (cur.events || []).forEach((g, i) => { const s = rs[i] && !rs[i].__err ? rs[i] : null; const live = (g.state === 'in' || g.state === 'post') && s?.played ? new Set(s.played) : null; [g.home, g.away].forEach(t => { by[t] = { report: avReportFor(s, t, g.date), played: live, gameDate: g.date, game: g }; }); });
+  (cur.events || []).forEach((g, i) => { const s = rs[i] && !rs[i].__err ? rs[i] : null; const live = (g.state === 'in' || g.state === 'post') && s?.played ? new Set(s.played) : null; [g.home, g.away].forEach(t => { by[t] = { lg: 'nfl', report: avReportFor(s, t, g.date), played: live, gameDate: g.date, state: g.state || (g.done ? 'post' : 'pre'), game: g, gameRoster: null }; }); });
+  await Promise.all(Object.entries(by).map(async ([t, c]) => { c.gameRoster = await avGameRoster('nfl', c.game.id, TM[t]?.id, c.state, c.date || c.gameDate); }));
   AVC.by = by; AVC.t = Date.now(); return by; }
 const plAvFor = (p, ctx) => avResolve({ id: p.id, name: p.name, rosterStatus: p.status, inj: p.inj, injDate: p.injDate }, ctx || {});
 const plHead = (src, sz = 40) => `<span class="hs" style="width:${sz}px;height:${sz}px">${src ? `<img src="${esc(src)}" alt="" loading="lazy" onerror="this.remove()">` : ''}</span>`;
@@ -4060,7 +4105,7 @@ function gcNorm(j, lg, eid) {
     pred: j.predictor ? { h: gcN(j.predictor.homeTeam?.gameProjection), a: gcN(j.predictor.awayTeam?.gameProjection) } : null,
     last5: (j.lastFiveGames || []).map(t => ({ side: sideOf(t.team?.id), ev: (t.events || []).map(e => ({ id: String(e.id || ''), res: e.gameResult, score: e.score, opp: e.opponent?.abbreviation || e.opponent?.displayName || '', atVs: e.atVs, date: e.gameDate })) })),
     series: (j.seasonseries || []).map(s => s.summary || s.description).filter(Boolean),
-    inj: (j.injuries || []).map(t => ({ side: sideOf(t.team?.id), list: (t.injuries || []).map(i => ({ name: i.athlete?.displayName || '', id: String(i.athlete?.id || ''), pos: i.athlete?.position?.abbreviation || '', status: i.status || i.type?.description || '', detail: [i.details?.type, i.details?.location].filter(Boolean).join(' · ') })) })).filter(t => t.list.length),
+    inj: (j.injuries || []).map(t => ({ side: sideOf(t.team?.id), list: (t.injuries || []).map(i => ({ name: i.athlete?.displayName || '', id: String(i.athlete?.id || ''), pos: i.athlete?.position?.abbreviation || '', status: i.status || i.type?.description || '', date: i.date || null, detail: [i.details?.type, i.details?.location].filter(Boolean).join(' · ') })) })).filter(t => t.list.length),
     lead };
 }
 
@@ -4274,7 +4319,12 @@ function gcPreview(el, M) {
   gcBindPlayers(el, M);
 }
 function gcInj(M) { if (!M.inj.length) return M.lg === 'cfb' ? '' : '<h2>Injuries</h2><div class="card"><p class="mut">No injury report in ESPN’s game feed.</p></div>';
-  return `<h2>Injuries</h2><div class="card">${M.inj.map(t => `<p><b>${t.side ? gcTL(M, t.side) : ''}</b> — ${t.list.map(i => `${esc(i.name)} ${esc(i.pos)} <span class="${/out|ir|reserve/i.test(i.status) ? 'bad' : /doubt|quest/i.test(i.status) ? 'warn' : 'mut'}">(${esc(i.status)})</span>`).join(', ')}</p>`).join('')}<p class="note">From ESPN’s game feed ${tag('live')}${M.lg === 'cfb' ? '. Colleges aren’t required to publish injury reports.' : '.'}</p></div>`; }
+  // Every name goes through avResolve: game-day active/inactive list first, then recorded stats, then a report entry dated for THIS game.
+  const uid = 'gcInj' + Math.random().toString(36).slice(2, 8); const played = new Set(Object.values(M.pl || {}).filter(p => !p.team && p.id).map(p => String(p.id)));
+  const ctxFor = (side, gr) => ({ lg: M.lg, report: M.inj.find(t => t.side === side)?.list || [], played: M.state === 'pre' ? null : played, gameDate: M.date, state: M.state || (M.done ? 'post' : 'pre'), gameRoster: gr || null });
+  const body = grs => M.inj.map(t => `<p style="margin-bottom:4px"><b>${t.side ? gcTL(M, t.side) : ''}</b></p>${avListHTML(avResolveList(t.list, ctxFor(t.side, grs && grs[t.side])), true)}`).join('') + `<p class="note">Status = game-day roster (dressed / inactive) when ESPN has it, then stats recorded in this game, then the injury report for this game. Not playing or not recording stats never counts as Out. ${tag('live')}${M.lg === 'cfb' ? ' Colleges aren’t required to publish injury reports.' : ''}</p>`;
+  setTimeout(async () => { const el = document.getElementById(uid); if (!el) return; const grs = {}; for (const s of ['h', 'a']) grs[s] = await avGameRoster(M.lg, M.id, M[s]?.id, M.state || (M.done ? 'post' : 'pre'), M.date); if ((grs.h || grs.a) && document.getElementById(uid)) el.innerHTML = body(grs); }, 0);
+  return `<h2>Injuries &amp; availability</h2><div class="card" id="${uid}">${body(null)}</div>`; }
 
 // ---------- BOX SCORE (team) ----------
 function gcTeamRows(M) {
