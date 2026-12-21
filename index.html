@@ -167,6 +167,7 @@ body.light .gin{background:#00000066}
 .gcsrc{margin-top:16px}
 @media(min-width:760px){.gcflt{grid-template-columns:repeat(4,1fr)}}
 </style>
+<link rel="preconnect" href="https://gridiron-api.wvshawn336.workers.dev"><link rel="preconnect" href="https://a.espncdn.com">
 </head>
 <body>
 <header><button class="ib" id="backBtn" aria-label="Back" style="display:none">‹</button><button class="ib" id="menuBtn" aria-label="All sections">☰</button><b id="ttl">Gridiron Lab</b><button class="ib" id="srchBtn" aria-label="Search">⌕</button><button class="ib" id="refBtn" aria-label="Refresh live data">↻</button><span id="net" class="dot" title="Data connection"></span></header>
@@ -352,7 +353,7 @@ function GLsimulate(cfg, n, seed, progress) {
 <script>
 // ================= GRIDIRON LAB — CORE (data, models) =================
 'use strict';
-const VERSION = "4.7.1 (2026-12-21)";
+const VERSION = "4.8.0 (2026-12-21)";
 const SITE = 'https://site.api.espn.com/apis/site/v2/sports/football/nfl';
 const STAND = 'https://site.api.espn.com/apis/v2/sports/football/nfl/standings';
 const WEB = 'https://site.web.api.espn.com/apis/common/v3/sports/football/nfl';
@@ -909,6 +910,7 @@ function playoffSimFull(games, R, n, force) { return tbMonteCarlo(games, g => pr
 const shr = (v, lg, n, k) => v == null || !isFinite(v) ? lg : lg + (v - lg) * (n / (n + k));
 // Assumed effects of a missing STARTER at a depth-chart slot. These are fixed, transparent assumptions (ESTIMATED), not fitted.
 const SLOT_FX = {
+  qb: { d: 'Backup quarterback starts' }, // the simulator swaps in the backup’s own passing numbers
   lt: { o: { sack: 1.10, ypc: .985 }, d: 'Pressure up, run game slightly down' }, rt: { o: { sack: 1.07, ypc: .99 }, d: 'Pressure up' },
   lg: { o: { sack: 1.04, ypc: .985 } }, c: { o: { sack: 1.04, ypc: .985 } }, rg: { o: { sack: 1.04, ypc: .985 } },
   wr: { o: { ypComp: .985, cmp: .995 } }, te: { o: { ypComp: .99 } }, rb: { o: { ypc: .99 } },
@@ -5519,6 +5521,476 @@ VIEWS.predict = m => uiPredWeek(PW_NFL, m);
 CVIEWS.predict = m => uiPredWeek(PW_CFB, m);
 
 
+</script>
+<script>
+// ================= NEWS CORE — shared, pure (no network, no DOM). The same code runs in the Cloudflare worker and in the app. =================
+const NEWS_FEEDS = [
+  { id: 'espn-nfl', lg: 'nfl', name: 'ESPN', kind: 'espn', ttl: 120, url: 'https://site.api.espn.com/apis/site/v2/sports/football/nfl/news?limit=50' },
+  { id: 'espn-cfb', lg: 'cfb', name: 'ESPN', kind: 'espn', ttl: 120, url: 'https://site.api.espn.com/apis/site/v2/sports/football/college-football/news?limit=50' },
+  { id: 'espn-tx', lg: 'nfl', name: 'NFL transactions (ESPN)', kind: 'tx', ttl: 900, url: 'https://site.api.espn.com/apis/site/v2/sports/football/nfl/transactions?limit=40' },
+  { id: 'cbs-nfl', lg: 'nfl', name: 'CBS Sports', kind: 'rss', ttl: 180, url: 'https://www.cbssports.com/rss/headlines/nfl/' },
+  { id: 'cbs-cfb', lg: 'cfb', name: 'CBS Sports', kind: 'rss', ttl: 180, url: 'https://www.cbssports.com/rss/headlines/college-football/' },
+  { id: 'pft', lg: 'nfl', name: 'NBC Sports · PFT', kind: 'rss', ttl: 180, url: 'https://www.nbcsports.com/profootballtalk.rss' },
+  { id: 'ncaa', lg: 'cfb', name: 'NCAA.com', kind: 'rss', ttl: 600, official: true, url: 'https://www.ncaa.com/news/football/fbs/rss.xml' }
+];
+const nwDecode = s => String(s || '').replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16) || 32)).replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(+d || 32))
+  .replace(/&(quot|apos|lt|gt|nbsp|rsquo|lsquo|rdquo|ldquo|ndash|mdash|hellip|eacute);/g, (_, k) => ({ quot: '"', apos: "'", lt: '<', gt: '>', nbsp: ' ', rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“', ndash: '–', mdash: '—', hellip: '…', eacute: 'é' }[k])).replace(/&amp;/g, '&');
+const nwText = (s, n) => { let t = nwDecode(nwDecode(s)).replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]*>/g, ' ').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim(); if (n && t.length > n) t = t.slice(0, n).replace(/\s+\S*$/, '') + '…'; return t; };
+const nwUrl = u => { u = nwDecode(u).trim(); try { const x = new URL(u); if (x.protocol !== 'https:' && x.protocol !== 'http:') return ''; x.protocol = 'https:'; [...x.searchParams.keys()].forEach(k => { if (/^(utm_|cid$|ftag$|partner$)/i.test(k)) x.searchParams.delete(k); }); return x.toString(); } catch (e) { return ''; } };
+const nwHash = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0; return h.toString(36); };
+// A published time in the future is a feed error: clamp to now so nothing ever reads "in 3 hours".
+const nwTime = (v, now) => { const t = Date.parse(v); return isFinite(t) ? Math.min(t, now) : 0; };
+const NW_PROMO = /promo(tion)? codes?|bonus (code|bets?)|betting promos?|best bets|sportsbook|\bkalshi\b|\bpolymarket\b|prizepicks|underdog promo|DFS lineup|same.game parlay/i;
+
+// ESPN news JSON → items. Video clips are skipped (they repeat stories); league ids: 28 = NFL, 23 = college.
+function nwFromEspn(j, F, now) {
+  const sport = F.lg === 'cfb' ? 23 : 28; const out = [];
+  (j.articles || []).forEach(a => {
+    if (!a || !a.headline || a.type === 'Media') return; const url = nwUrl(a.links?.web?.href || ''); if (!url || !/(^|\.)espn\.com$/.test(new URL(url).hostname)) return;
+    const c = a.categories || [], seen = new Set(); const uniq = (k, id) => { const x = k + id; if (!id || seen.has(x)) return false; seen.add(x); return true; };
+    const ath = c.filter(x => x.type === 'athlete' && +x.sportId === sport && uniq('a', x.athleteId)).slice(0, 40).map(x => ({ id: String(x.athleteId), n: x.description || '' }));
+    const tm = c.filter(x => x.type === 'team' && +x.sportId === sport && uniq('t', x.teamId)).slice(0, 40).map(x => ({ id: String(x.teamId), n: x.team?.description || x.description || '' }));
+    const ev = c.filter(x => x.type === 'event' && x.eventId).map(x => String(x.eventId)).slice(0, 4);
+    const im = (a.images || []).find(i => i.type === 'header' && i.url) || (a.images || []).find(i => i.url); const p = nwTime(a.published, now) || now, u = nwTime(a.lastModified, now) || p;
+    out.push({ id: 'e' + a.id, src: F.id, lg: F.lg, t: nwText(a.headline, 260), d: nwText(a.description, 420), by: nwText(a.byline, 80), p, u: u - p > 6e5 ? u : 0, url, img: im ? nwUrl(im.url) : '', cr: im ? nwText(im.credit, 60) : '', ath, tm, ev, ty: a.type || '', fan: c.some(x => x.type === 'league' && +x.leagueId === 3080) ? 1 : 0, prem: a.premium ? 1 : 0 });
+  });
+  return out;
+}
+// ESPN transactions → roster moves. The feed carries only a date, so these are shown by day, never "x minutes ago".
+function nwFromTx(j, F, now) {
+  return (j.transactions || []).filter(x => x.description && x.team).map(x => { const d = nwText(x.description, 500); return { id: 'x' + x.team.id + '-' + nwHash(x.date + d), src: F.id, lg: F.lg, t: `${x.team.name || x.team.displayName}: ${d.split(/(?<=[a-z)]{2})\.\s+/)[0].replace(/\.$/, '')}`, d, by: '', p: nwTime(x.date, now), u: 0, day: 1, url: nwUrl(x.team.links?.[0]?.href || 'https://www.espn.com/nfl/transactions'), img: '', ath: [], tm: [{ id: String(x.team.id), n: x.team.displayName || '' }], ev: [], ty: 'tx' }; });
+}
+const nwTag = (x, t) => { const m = x.match(new RegExp('<' + t + '(?:\\s[^>]*)?>([\\s\\S]*?)</' + t + '>', 'i')); return m ? m[1] : ''; };
+function nwFromRss(xml, F, now) {
+  if (!/<rss|<feed|<channel/i.test(xml.slice(0, 3000))) throw new Error('not a news feed'); const out = [];
+  for (const m of xml.matchAll(/<item[\s>][\s\S]*?<\/item>/g)) {
+    const x = m[0]; const t = nwText(nwTag(x, 'title'), 260), url = nwUrl(nwTag(x, 'link')); if (!t || !url) continue;
+    if (NW_PROMO.test(t) || /\/(betting|prediction|gambling)\//.test(url)) continue;
+    const p = nwTime(nwText(nwTag(x, 'pubDate')), now); if (!p) continue; let img = '', big = 0;
+    const mc = [...x.matchAll(/<media:(?:content|thumbnail)\b[^>]*>/g)].map(q => ({ u: (q[0].match(/\burl="([^"]+)"/) || [])[1], w: +(q[0].match(/\bwidth="(\d+)"/) || [])[1] || 0 })).filter(q => q.u && !/\.(mp4|m3u8)/.test(q.u)).sort((a, b) => a.w - b.w);
+    if (mc.length) img = (mc.find(q => q.w >= 300) || mc[mc.length - 1]).u; else { const e = x.match(/<enclosure\b([^>]*)\/?>(?:([\s\S]*?)<\/enclosure>)?/i); if (e) { img = (e[1].match(/\burl="([^"]+)"/) || [])[1] || nwText(e[2]); big = +(e[1].match(/\blength="(\d+)"/) || [])[1] || 0; } }
+    const full = nwText(nwTag(x, 'content:encoded'), 5000);
+    const it = { id: F.id[0] + nwHash(F.id + url), src: F.id, lg: F.lg, t, d: nwText(nwTag(x, 'description'), 420), by: nwText(nwTag(x, 'dc:creator') || nwTag(x, 'author'), 80), p, u: 0, url, img: nwUrl(img), ath: [], tm: [], ev: [], ty: 'rss' };
+    if (big > 7e5) it.big = 1; if (full.length > 400) it.x = full; out.push(it);
+  }
+  return out;
+}
+// Newest version of each story wins; items stay up to 5 days so the feed survives an outage.
+function nwMerge(old, fresh, now, cap = 70) { const m = new Map(); (old || []).forEach(i => m.set(i.id, i)); (fresh || []).forEach(i => { const o = m.get(i.id); m.set(i.id, o && !i.u && o.t !== i.t ? Object.assign({}, i, { u: now }) : o && o.u && !i.u ? Object.assign({}, i, { u: o.u }) : i); }); return [...m.values()].filter(i => now - i.p < 5 * 864e5).sort((a, b) => b.p - a.p).slice(0, cap); }
+
+// ---------- what a story is ----------
+const NW_CATS = [['all', 'All news'], ['breaking', 'Breaking'], ['injury', 'Injuries'], ['moves', 'Trades & moves'], ['coach', 'Coaching'], ['portal', 'Recruiting & portal'], ['preview', 'Previews'], ['recap', 'Recaps'], ['rank', 'Rankings & playoffs'], ['rumor', 'Rumors & reports'], ['league', 'Suspensions & league']];
+const NW_RE = {
+  ask: /\?\s*$|^(why|how|what|who|which|where|when|will|can|could|should|is|are|does|do)\b/i,
+  opin: /\b(mock draft|power rankings|grades?|predictions?|picks|pick six|best|worst|biggest|winners and losers|takeaways|overreactions?|ranking|ranks?|fantasy|sleepers?|start 'em|start em|waivers?|pickups?|needs to|must|should|how to|explained|guide|to watch|what's next|draft order|reseeding|film|mailbag|column|opinion|buy or sell|tiers?|big board|(?<!ap |poll )top (?!25)\d+|\d+ (questions|things|reasons|players|qbs|teams|names))\b/i,
+  spec: /\b(rumou?rs?|could|might|may|potential(ly)?|possible|possibly|candidates?|linked to|eyeing|interested in|considering|expected to|likely to|likely|hopeful|hoping|hope|hints?|mulling|weighing|unlikely|target(s|ing)?|front-?runner|favorites? to|in the mix|if)\b/i,
+  rep: /\b(report(s|edly)?:?|per (a )?(report|source)s?|sources?:?|source says|according to)\b/i,
+  conf: /\b(announce[sd]?|officially|official|confirm(s|ed)?|statement|(coach|gm|general manager|commissioner|head coach)\b[^.]{0,60}\b(said|says|told|announced|confirmed|named|ruled)|told reporters|ruled out|the (team|league|nfl|ncaa|school|university) (said|announced|ruled)|signed|placed on|activated from|reinstated)\b/i,
+  inj: /\b(injur(y|ies|ed)|hamstring|acl|mcl|achilles|concussion|ankle|knee|shoulder|groin|calf|quad|ribs?|hip|elbow|wrist|toe|foot|back spasms|illness|surgery|fracture[ds]?|sprain(ed)?|torn|tear|ruled out|questionable|doubtful|inactives?|injured reserve|\bir\b|practice window|limited in practice|did not practice|dnp|sidelined|week-to-week|day-to-day|season-ending|return from|carted off|cleared to|availability|out for)\b/i,
+  trade: /\b(trade[sd]?|trading|acquire[sd]?|dealt|swap(ped)?)\b/i,
+  move: /\b(sign(s|ed|ing)?|re-sign(s|ed)?|releas(e|es|ed)|waive[sd]?|claim(s|ed)?|cut(s)?|extension|contract|free agen(t|cy)|practice squad|injured reserve|activate[sd]?|elevate[sd]?|promote[sd]?|roster move|retire(s|d|ment)?|franchise tag)\b/i,
+  coachW: /\b(coach(es|ing)?|head coach|hc|coordinator|oc|dc|gm|general manager|play-?call(er|ing)|staff)\b/i,
+  coachV: /\b(hir(e[sd]?|ing)|fir(e[sd]?|ing)|name[sd]?|tap(s|ped)?|promote[sd]?|part(s|ed)? ways|dismiss(es|ed)?|step(s|ped)? down|resign(s|ed)?|out as|replac(e|es|ed|ing)|search|interview(s|ed|ing)?|carousel|leaving|departure|contract|extension|hot seat|future)\b/i,
+  portal: /\b(transfer portal|portal|transfer(s|red|ring)?|recruit(s|ing|ment)?|signing day|commit(s|ted|ment|ments)?|decommit(s|ted)?|flip(s|ped)|five-star|four-star|5-star|4-star|class of 20\d\d|signee|eligibility|opt(s|ed)? out)\b/i,
+  prev: /\b(preview|prediction|where to watch|how to watch|vs\.? .*(odds|pick|spread|time|preview|start)|matchup|keys to|storylines|what to know|kickoff times?|live stream|(bowl|playoff|game) schedule|week \d+ (picks|schedule))\b/i,
+  recap: /\b(beat(s|en)?|defeat(s|ed)?|top(s|ped)|win(s)? over|survive[sd]?|rall(y|ies|ied)|rout(s|ed)?|hold off|upset(s)? (of|over)|stun(s|ned)?|edges?|down(s|ed)|final score|scores?,|takeaways|recap|highlights|grades|loss to|win against|victory|overtime|overcome[s]?|advance[sd]? (to|past)|clinch(es|ed)?)\b/i,
+  rank: /\b(playoffs?|cfp|bracket|seed(s|ing|ed)?|ranking(s)?|top 25|ap poll|coaches poll|standings|clinch(es|ed)?|eliminat(e|es|ed)|wild card|bowl|berth|postseason|quarterfinals?|semifinals?|national championship|title game|super bowl|draft order)\b/i,
+  susp: /\b(suspen(d|ds|ded|sion|sions)|fine[sd]\b|ban(s|ned)?|discipline[sd]?|appeal(s|ed)?|reinstated by|investigation|arrest(ed)?|lawsuit|legislation|congress|senate|sports act|rule change|competition committee|commissioner|goodell|ncaa (rules|board|council)|cba|nflpa|owners'? meeting|league office|expansion|relocation|media rights|violation|sanctions?|gambling policy)\b/i
+};
+const NW_HARD = {
+  fire: /\b(fires?|fired|firing|dismiss(es|ed)|part(s|ed)? ways with|steps? down|stepped down|resigns?|resigned|out as)\b/i,
+  hire: /\b(hires?|hired|names?|named|taps?|tapped)\b(?!\s+away)/i,
+  hc: /\b(head coach|coach(?!ing)|hc|gm|general manager)\b/i,
+  out: /\b(ruled out|out (for|with|indefinitely|vs|against|on|until)|to miss|will miss|won't play|will not play|sidelined|season-ending|torn (acl|achilles|pec|patellar)|injured reserve|done for (the )?(season|year)|shut down)\b/i,
+  qb: /\b(qb\d?|quarterback)\b/i,
+  start: /\b(will start|to start|starts? .{0,30}(at quarterback|at qb)|turn(s|ing)? to .{0,40}(qb1|quarterback|starter)|named? .{0,40}starter|bench(es|ed)?)\b/i,
+  commit: /\b(commits? to|committed to|transfers? to|transferring to|lands?|flips? (to|from)|signs? with)\b/i,
+  clinch: /\b(clinch(es|ed)?|officially eliminated|eliminated from|selected for|earns? (a |the )?(berth|bid|seed)|bracket (is )?(set|revealed)|no\. 1 seed)\b/i
+};
+// it: item → { kind, cert, cats[], ev, base, brk } — deterministic, from the outlet's own headline and summary only.
+function nwClassify(it, now) {
+  const T = it.t || '', D = it.d || '', A = T + ' . ' + D, R = NW_RE, HD = NW_HARD; const cats = new Set(); const tx = it.ty === 'tx';
+  const ask = R.ask.test(T), opin = R.opin.test(T) || !!it.fan; const prev = !tx && (R.prev.test(T) || /\bvs\.? /i.test(T) && !R.recap.test(T) && !R.inj.test(T) && !HD.fire.test(T)); const recap = !tx && !prev && (R.recap.test(T) || it.ty === 'Recap') && !HD.hire.test(T) && !(HD.clinch.test(T) && !/\b(takeaways|grades|recap)\b/i.test(T)) && !/\b(schedule|odds|tickets)\b/i.test(T);
+  const inj = R.inj.test(T) || (R.inj.test(D) && /\b(injur|out|return|miss|sideline)/i.test(A) && !recap && !prev && !opin);
+  if (it.lg === 'nfl' && !tx && /^Preview$/i.test(it.ty)) cats.add('preview');
+  if (prev) cats.add('preview'); if (recap) cats.add('recap'); if (inj) cats.add('injury');
+  if (tx || R.trade.test(T) || (R.move.test(T) && !(it.lg === 'cfb' && R.portal.test(A)))) if (!prev && !recap || tx) cats.add('moves');
+  if ((R.coachW.test(T) && R.coachV.test(T)) || /\b(coaching (carousel|change|search|candidates?)|fired|hires? .*coach)\b/i.test(T) || (HD.hire.test(T) && R.coachW.test(D)) ) cats.add('coach');
+  if (it.lg === 'cfb' && R.portal.test(T + ' ' + D) || /\b(recruiting|transfer portal)\b/i.test(T)) cats.add('portal');
+  if (R.rank.test(T)) cats.add('rank'); if (R.susp.test(T)) cats.add('league');
+  const kind = tx ? 'move' : prev ? 'preview' : recap ? 'recap' : ask || opin ? 'analysis' : 'news';
+  // certainty: what the outlet's own words support
+  const spec = !tx && (ask || R.spec.test(T)), rep = R.rep.test(A), conf = R.conf.test(A);
+  const cert = tx ? 'official' : kind === 'analysis' ? 'analysis' : kind === 'preview' ? 'projection' : spec ? 'spec' : kind === 'recap' ? 'final' : conf && !/\b(per (a )?report|reportedly|sources?:)/i.test(A) ? 'confirmed' : rep ? 'report' : 'reported';
+  if (cert === 'spec' || cert === 'report') cats.add('rumor');
+  // main event + base importance
+  let ev = '', b = { news: 42, move: 12, recap: 34, preview: 22, analysis: 20 }[kind]; const hard = kind === 'news';
+  const qb = HD.qb.test(T) || HD.qb.test(D);
+  if (hard) {
+    if (qb && (HD.out.test(A) || HD.start.test(T)) && it.lg) { ev = 'qb'; b = 92; }
+    else if (HD.fire.test(T) && HD.hc.test(A) || (HD.hire.test(T) && HD.hc.test(A) && !/\b(assistant|quality control|analyst)\b/i.test(T) && cats.has('coach'))) { ev = 'coach'; b = /\b(coordinator|oc|dc)\b/i.test(T) ? 66 : 90; }
+    else if (/\b(trade[sd]?|acquire[sd]?)\b/i.test(T) && it.lg === 'nfl') { ev = 'trade'; b = 86; }
+    else if (/\bsuspend(s|ed)?\b|\bsuspension\b/i.test(T)) { ev = 'susp'; b = 78; }
+    else if (it.lg === 'cfb' && HD.commit.test(T) && R.portal.test(A)) { ev = 'commit'; b = qb ? 76 : 62; }
+    else if (/season-ending|torn (acl|achilles)|out for (the )?(season|year)/i.test(A) && inj) { ev = 'season'; b = 80; }
+    else if (HD.clinch.test(T) && R.rank.test(A)) { ev = 'playoff'; b = 74; }
+    else if (HD.start.test(T)) { ev = 'start'; b = 60; }
+    else if (HD.out.test(T) && inj) { ev = 'out'; b = 66; }
+    else if (inj) { ev = 'inj'; b = 52; } else if (cats.has('moves')) { ev = 'move'; b = 50; } else if (cats.has('coach')) { ev = 'coachnews'; b = 50; } else if (cats.has('league')) { ev = 'league'; b = 54; }
+  }
+  if (it.fan) b = 12; if (cert === 'spec') b -= 10;
+  const brk = ['qb', 'coach', 'trade', 'susp', 'season', 'playoff'].includes(ev) || (ev === 'commit' && qb);
+  return { kind, cert, cats: [...cats], ev, base: b, brk: brk && hard && cert !== 'spec' && !it.day && !it.fan && b >= 70 };
+}
+const NW_BRK_MS = 6 * 36e5; // a story stops being "breaking" after 6 hours
+
+// ---------- duplicates: the same event from several outlets becomes one story with every source kept ----------
+const NW_STOP = new Set('a an the of to in on at for with as is are was be by from and or but after before over his her their its he she they it this that will has have had not no new nfl football college how why what who when where about amid into up out off per vs game season week sunday monday tuesday wednesday thursday friday saturday says said update updates report news latest'.split(' '));
+const nwTok = s => [...new Set(String(s).toLowerCase().replace(/[’']s\b/g, '').replace(/[^a-z0-9 ]+/g, ' ').split(' ').filter(w => w.length > 1 && !NW_STOP.has(w)).map(w => w.length > 4 ? w.replace(/(ing|ers|ed|es|s)$/, '') : w))];
+const nwNames = s => [...String(s).matchAll(/\b([A-Z][A-Za-z.'’\-]+(?:\s(?:St\.\s)?[A-Z][A-Za-z.'’\-]+)+)/g)].map(m => m[1].toLowerCase().replace(/[’']s$/, '').split(/\s+/)).filter(w => w.length < 6).flatMap(w => w.slice(1).map((x, i) => w[i] + ' ' + x));
+function nwSame(a, b) {
+  if (a.lg !== b.lg || Math.abs(a.p - b.p) > 36 * 36e5 || a.ty === 'tx' || b.ty === 'tx') return false; if (a.url === b.url) return true;
+  if (a.src === b.src) { const k = x => x.t.toLowerCase().replace(/[^a-z0-9]/g, ''); return k(a) === k(b); } // one outlet's separate stories stay separate
+  let n = 0; const B = new Set(b.tok); a.tok.forEach(t => { if (B.has(t)) n++; }); const ov = n / Math.max(1, Math.min(a.tok.length, b.tok.length)); const nb = new Set(b.nam); const name = a.nam.some(x => nb.has(x));
+  const group = k => k === 'news' ? 'n' : k; if (group(a.c.kind) !== group(b.c.kind)) return n >= 5 && ov >= .75 && name;
+  if (a.c.ev && b.c.ev && a.c.ev !== b.c.ev && ov < .6) return false;
+  return (name && n >= 4 && ov >= .45) || (n >= 5 && ov >= .62);
+}
+const NW_CERT_RANK = { official: 6, confirmed: 5, final: 4, reported: 3, report: 2, projection: 1, analysis: 1, spec: 0 };
+function nwCluster(items, now) {
+  const L = items.map(i => Object.assign({}, i, { c: nwClassify(i, now), tok: nwTok(i.t), nam: nwNames(i.t) })).sort((a, b) => a.p - b.p); const G = [];
+  L.forEach(i => { const g = G.find(g => g.some(x => nwSame(x, i))); g ? g.push(i) : G.push([i]); });
+  return G.map(g => {
+    const lead = g.slice().sort((a, b) => (NW_CERT_RANK[b.c.cert] - NW_CERT_RANK[a.c.cert]) || ((b.src.startsWith('espn') ? 1 : 0) - (a.src.startsWith('espn') ? 1 : 0)) || (b.p - a.p))[0];
+    const outlets = new Set(g.map(x => x.src.replace(/-(nfl|cfb)$/, ''))).size; const uni = k => { const s = new Map(); [lead, ...g].forEach(x => (x[k] || []).forEach(v => { const id = v.id || v; if (!s.has(id)) s.set(id, v); })); return [...s.values()]; };
+    const o = Object.assign({}, lead, { ath: uni('ath'), tm: uni('tm'), ev: uni('ev'), n: outlets, also: g.filter(x => x !== lead).sort((a, b) => b.p - a.p).map(x => ({ id: x.id, src: x.src, t: x.t, url: x.url, p: x.p, by: x.by, d: x.d, cert: x.c.cert })), cats: [...new Set(g.flatMap(x => x.c.cats))], kind: lead.c.kind, cert: lead.c.cert, evt: lead.c.ev || (g.find(x => x.c.ev) || lead).c.ev });
+    if (!o.img || o.big) { const w = g.find(x => x.img && !x.big); if (w) { o.img = w.img; o.big = 0; } }
+    if (o.cert !== 'spec' && o.cert !== 'report') o.cats = o.cats.filter(c => c !== 'rumor');
+    o.last = Math.max(...g.map(x => Math.max(x.p, x.u || 0))); const base = Math.max(...g.map(x => x.c.base)); o.brk = lead.c.brk && now - Math.min(...g.map(x => x.p)) < NW_BRK_MS;
+    if (o.brk) o.cats = [...o.cats, 'breaking']; const age = (now - o.p) / 36e5; o.imp = base + Math.min(24, (outlets - 1) * 9); o.score = o.imp * Math.pow(.5, age / 18);
+    delete o.c; delete o.tok; delete o.nam; delete o.x; return o;
+  }).sort((a, b) => b.p - a.p);
+}
+
+// ---------- what a story says about one named player (conservative: no claim unless the words are right next to the name) ----------
+// status: out | ir | doubt | q | back | window | start | prac | hurt (an injury is mentioned but NO availability is stated)
+function nwPlayerClaim(it, name, others = []) {
+  if (!name) return null; const last = name.replace(/\s+(Jr\.?|Sr\.?|I{2,3}|IV|V)$/i, '').split(' ').slice(1).join(' ') || name; const e = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); const lasts = others.filter(o => o && o !== name).map(o => o.replace(/\s+(Jr\.?|Sr\.?|I{2,3}|IV|V)$/i, '').split(' ').slice(1).join(' ') || o).filter(o => o !== last);
+  const parts = [it.t, ...(it.d ? it.d.split(/(?<=[a-z0-9)]{2}[.!?])\s+/) : [])]; const best = [];
+  for (const s of parts) {
+    const m = s.match(new RegExp('\\b' + e(last).replace(/['’]/g, "['’]") + "(?:\\s(?:Jr\\.?|Sr\\.?|I{2,3}|IV))?(?:['’]s)?\\b", 'i')); if (!m) continue;
+    let after = s.slice(m.index + m[0].length, m.index + m[0].length + 90), before = s.slice(Math.max(0, m.index - 45), m.index);
+    lasts.forEach(o => { const r = new RegExp('\\b' + e(o) + '\\b', 'i'); const a = after.search(r); if (a >= 0) after = after.slice(0, a); const q = before.match(r); if (q) before = before.slice(q.index + q[0].length); });
+    after = after.split(/[;:]|,\s(?:and|but|while|with)\s/)[0]; const spec = /\?\s*$/.test(s) || /\b(could|might|may|if|hopeful|avoid|unlikely|fear(s|ed)?|expected|likely|potential)\b/i.test(before.slice(-25) + ' ' + after.slice(0, 45));
+    const put = (k, label, sp = spec) => best.push({ k, label, spec: sp, text: s });
+    if (/practice window|designated to return|return(ed|s) to practice/i.test(after) || (s === it.t && /practice window/i.test(s))) put('window', 'Back at practice — not yet active');
+    else if (/^\W*(?:\([^)]*\)\W*)?(?:has been |was |is |officially )*(activated|cleared|reinstated|will play|will return|returns?\b|is back|is active)/i.test(after) || /\b(activated?|reinstated?|cleared)\s(?:[A-Z]{1,3}\s)?(?:[A-Z][\w.'’-]+\s)?$/i.test(before) || /\b(but|and) (will|is set to|is expected to) (return|play|start)\b/i.test(after)) put('back', 'Returning');
+    else if (/placed\s(?:[A-Z]{1,3}\s)?(?:[A-Z][\w.'’-]+\s)?$/i.test(before) && /injured reserve|\bIR\b/.test(after) || /^\W*(?:\([^)]*\)\W*)?(?:was |is |has been )*(placed on|headed to|lands on|to|going on)\s(season-ending )?(injured reserve|IR)\b/i.test(after)) put('ir', 'Injured reserve');
+    else if (/^\W*(?:\([^)]*\)\W*)?(?:has been |was |is |officially |remains )*(ruled out|out\b(?! of| there| to |-)|won['’]t play|will not play|will miss|to miss|sidelined|done for|suffered a season-ending|has a torn|tore)/i.test(after)) put('out', 'Out');
+    else if (/^\W*(?:\([^)]*\)\W*)?(?:is |was |remains |listed as |has been |officially )*doubtful/i.test(after)) put('doubt', 'Doubtful'); else if (/^\W*(?:\([^)]*\)\W*)?(?:QB\s)?(?:is |was |remains |listed as |has been |officially )*questionable/i.test(after)) put('q', 'Questionable');
+    else { const pr = after.match(/\b(limited|full|did not|didn['’]t|does not)\b(?: participant| participate)?[^.]{0,20}\bpractic/i); if (pr) put('prac', /full/i.test(pr[1]) ? 'Full practice' : /limit/i.test(pr[1]) ? 'Limited practice' : 'Did not practice', false);
+      else if (/^\W*(?:to |will )(make [^.]{0,20}debut, )?start\b|^\W*as (QB1|the starter|starting)/i.test(after) || /\b(turn(s|ing)? to|will start|to start|starting)\s(?:[A-Z][\w.'’-]+\s)?$/i.test(before)) put('start', 'Set to start');
+      else if (NW_RE.inj.test(after) || /injur/i.test(before.slice(-20))) put('hurt', 'Injury mentioned — no status given', false); }
+  }
+  const O = ['window', 'back', 'ir', 'out', 'doubt', 'q', 'prac', 'start', 'hurt']; const firm = best.filter(x => !x.spec); const L = firm.length ? firm : best; return L.sort((a, b) => O.indexOf(a.k) - O.indexOf(b.k))[0] || null;
+}
+</script>
+<script>
+// ================= NEWS CENTER — app side (NFL + college, one feed). Loads from the worker's /api/news; if the worker is older or down, reads ESPN directly. =================
+SOURCES.news = { name: 'News feeds', host: 'ESPN · CBS Sports · NBC Sports PFT · NCAA.com', provides: 'NFL and college football stories with source, author, publish time, team and player tags; NFL roster transactions', auto: 'Yes — checked every minute while News is open, every 5 minutes elsewhere', freq: 'As outlets publish', hist: 'About 5 days', limits: 'CBS, NBC and NCAA.com need the current worker code; without it News runs on ESPN only. AP and The Athletic have no feed this app can use directly', key: 'No key' };
+const NW = { raw: [], st: [], ai: {}, src: {}, t: 0, err: '', mode: '', aiOn: false, scope: LS.get('nw:scope', 'all'), cat: 'all', team: '', sort: LS.get('nw:sort', 'new'), q: '', shown: 20, busy: null, direct: 0, first: true, pend: 0, lastRoute: '' };
+const NW_SET = Object.assign({ brk: true, fav: true, inj: true, quiet: false }, LS.get('nw:set', {}));
+const nwRead = new Set(LS.get('nw:read', [])); const nwSaved = () => LS.get('nw:saved', []), nwRecent = () => LS.get('nw:recent', []);
+const nwSrcName = id => (NEWS_FEEDS.find(f => f.id === id) || {}).name || 'Source';
+const nwOn = () => /^#(cfb-)?news\b/.test(location.hash);
+const nwExact = (t, day) => new Date(t).toLocaleString([], day ? { weekday: 'short', month: 'short', day: 'numeric' } : { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
+function nwAgo(t, day) { if (day) return new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric' }); const s = (Date.now() - t) / 1000; if (s < 60) return 'just now'; if (s < 3600) return Math.floor(s / 60) + 'm ago'; if (s < 86400) return Math.floor(s / 3600) + 'h ago'; if (s < 172800) return '1d ago'; return new Date(t).toLocaleDateString([], { month: 'short', day: 'numeric' }); }
+const nwTimeTag = (t, day) => `<time datetime="${new Date(t).toISOString()}" title="${esc(nwExact(t, day))}" ${day ? '' : `data-nwt="${t}"`}>${nwAgo(t, day)}</time>`;
+
+// ---------- teams ----------
+const nwTeam = (lg, id) => { if (lg === 'nfl') { const t = TBYID[id]; return t ? { lg, id: String(id), key: 'nfl:' + t.abbr, abbr: t.abbr, name: t.name, short: t.nick || t.short, color: t.color, logo: t.logo } : null; } const t = CFB.T[id]; return t && t.name ? { lg, id: String(id), key: 'cfb:' + id, abbr: t.abbr, name: t.name, short: t.short || t.abbr, color: t.color, logo: t.logo } : null; };
+const nwFavs = () => new Set([...FAV.teams, FAN.team].filter(Boolean).map(a => 'nfl:' + a).concat([...LS.get('cfb:fav', []), LS.get('cfb:myteam', '')].filter(Boolean).map(id => 'cfb:' + id)));
+const nwTeamByKey = k => { const [lg, v] = String(k).split(':'); return nwTeam(lg, lg === 'nfl' ? TM[v]?.id : v); };
+// Outlets without team tags (RSS): match full nicknames / school names in the headline and summary, longest name first so "Texas Tech" is never "Texas".
+let NW_TR = {}; const NW_AMBIG = new Set(['Rice', 'Temple', 'Army', 'Navy', 'Liberty', 'Buffalo', 'Charlotte']);
+function nwDetect(it) {
+  const lg = it.lg; let R = NW_TR[lg]; const n = lg === 'nfl' ? TEAMS.length : CFB.teams.length; if (!n) return [];
+  if (!R || R.n !== n) { const L = (lg === 'nfl' ? TEAMS.map(t => [t.nick, t]) : CFB.teams.flatMap(t => NW_AMBIG.has(t.short) ? [[t.name, t]] : [[t.name, t], [t.short, t], [t.short.replace(/ St$/, ' State'), t]])).filter(x => x[0]).sort((a, b) => b[0].length - a[0].length); R = NW_TR[lg] = { n, m: new Map(L.map(([k, t]) => [k, t])), re: new RegExp('(?<![A-Za-z])(' + [...new Set(L.map(x => x[0].replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))].join('|') + ')(?![A-Za-z])', 'g') }; }
+  const out = new Map(); for (const m of `${it.t} | ${it.d || ''}`.matchAll(R.re)) { const t = R.m.get(m[1]); if (t && !out.has(t.id)) out.set(t.id, { id: String(t.id), n: t.name }); } return [...out.values()].slice(0, 8);
+}
+// Which tagged teams a story is really about: those named in its words; long tag lists (roundups) don't count.
+function nwMain(s) { if (s._m && s._mn === TEAMS.length + CFB.teams.length) return s._m; const T = (s.tm || []).map(x => nwTeam(s.lg, x.id)).filter(Boolean); const txt = s.t + ' ' + (s.d || ''); const hit = T.filter(t => txt.includes(t.short) || txt.includes(t.name)); const L = hit.length ? hit : T.length <= 2 ? T : []; s._m = L.length > 4 ? L.slice(0, 4) : L; s._mn = TEAMS.length + CFB.teams.length; return s._m; }
+const nwIsFav = (s, F) => nwMain(s).some(t => F.has(t.key));
+
+// ---------- load ----------
+const nwBase = () => (typeof lgBase === 'function' && lgBase()) || '';
+function nwBuild() { const now = Date.now(); const seen = new Set(); const L = NW.raw.filter(i => !seen.has(i.id) && seen.add(i.id)).map(i => i.tm && i.tm.length ? i : Object.assign({}, i, { tm: nwDetect(i) })); NW.st = nwCluster(L, now); }
+{ const c = LS.get('c:news1', null); if (c && c.d && Array.isArray(c.d.raw)) { NW.raw = c.d.raw; NW.ai = c.d.ai || {}; NW.src = c.d.src || {}; NW.t = c.t; } }
+const nwStore = () => LS.set('c:news1', { t: NW.t, d: { raw: NW.raw, ai: NW.ai, src: NW.src } });
+async function nwFetchDirect(feeds) { // same parsers as the worker, run on the phone through the existing ESPN relay
+  const now = Date.now(); let ok = 0, last = null;
+  await Promise.all(feeds.map(async F => { const S = NW.src[F.id] = NW.src[F.id] || {}; try { const j = await getJSON(F.url); const got = F.kind === 'tx' ? nwFromTx(j, F, now) : nwFromEspn(j, F, now); if (!got.length) throw new Error('feed was empty'); NW.raw = NW.raw.filter(i => i.src !== F.id).concat(nwMerge(NW.raw.filter(i => i.src === F.id), got, now, 90)); S.ok = Date.now(); S.err = null; ok++; } catch (e) { S.err = String(e.message || e).slice(0, 80); last = e; } }));
+  if (!ok) throw last || new Error('no feeds answered');
+}
+async function nwLoad() {
+  if (NW.busy) return NW.busy;
+  NW.busy = (async () => {
+    const teams = Promise.all([loadTeams().catch(() => {}), cfbTeams().catch(() => {})]); const base = nwBase(); let done = false, lastErr = null;
+    if (base && Date.now() - NW.direct > 10 * 6e4) {
+      try { const r = await fetch(base + '/api/news', { signal: AbortSignal.timeout(14000) }); if (r.status === 404 || r.status === 503) NW.direct = Date.now(); else if (!r.ok) throw new Error('HTTP ' + r.status); else { const j = await r.json(); if (!Array.isArray(j.items) || !Array.isArray(j.sources)) throw new Error('bad answer');
+        const team = NW.raw.filter(i => i.tf && Date.now() - i.p < 5 * 864e5 && !j.items.some(x => x.id === i.id)); if (j.items.length || !NW.raw.length) NW.raw = j.items.concat(team); NW.ai = j.ai || {}; NW.aiOn = !!j.ai_on; NW.src = {}; j.sources.forEach(s => { NW.src[s.id] = { ok: s.ok, err: s.err }; }); NW.mode = 'worker'; done = j.items.length > 0; NW.lag = j.sources.some(s => Date.now() - (s.ok || 0) > 9e5 && Date.now() - (s.tried || 0) < 3e5 && !s.err || !s.ok); } }
+      catch (e) { lastErr = e; }
+    }
+    if (!done) { try { const now = Date.now(); await nwFetchDirect(NEWS_FEEDS.filter(F => F.kind !== 'rss' && (F.kind === 'espn' || now - (NW.src[F.id]?.ok || 0) > F.ttl * 1000))); NW.mode = 'direct'; done = true; } catch (e) { lastErr = e; } }
+    await teams; if (!done) { NW.err = navigator.onLine === false ? 'You’re offline' : 'The news feeds didn’t answer'; markSrc('news', false, lastErr?.message || 'failed'); throw lastErr || new Error('news failed'); }
+    NW.err = ''; NW.t = Date.now(); markSrc('news', true, null, 0); const had = new Set(NW.st.map(s => s.id).concat(NW.st.flatMap(s => s.also.map(a => a.id)))); nwBuild(); nwStore(); const fresh = NW.st.filter(s => !had.has(s.id) && !s.also.some(a => had.has(a.id)));
+    if (!NW.first && had.size) nwAlert(fresh); NW.first = false; nwBadge(); if (NW.lag && (NW.lagN = (NW.lagN || 0) + 1) <= 5) { NW.lag = false; setTimeout(() => { nwOn() ? nwRefresh(true) : nwLoad().catch(() => {}); }, 3500); } return fresh;
+  })();
+  try { return await NW.busy; } finally { NW.busy = null; }
+}
+// Extra depth for one team (ESPN's own team feed), merged into the same story pool.
+const NW_TF = {};
+async function nwTeamFeed(key) { const t = nwTeamByKey(key); if (!t || Date.now() - (NW_TF[key] || 0) < 5 * 6e4) return; NW_TF[key] = Date.now(); const F = NEWS_FEEDS.find(f => f.id === 'espn-' + t.lg);
+  try { const got = nwFromEspn(await getJSON(F.url.replace(/limit=\d+/, 'limit=25&team=' + t.id)), F, Date.now()).filter(i => Date.now() - i.p < 14 * 864e5); const have = new Set(NW.raw.map(i => i.id)); const add = got.filter(i => !have.has(i.id)).map(i => Object.assign(i, { tf: 1 })); if (add.length) { NW.raw = NW.raw.concat(add); nwBuild(); } } catch (e) { NW_TF[key] = 0; } }
+
+// ---------- filters ----------
+const nwAll = () => NW.scope === 'all' ? NW.st : NW.st.filter(s => s.lg === NW.scope);
+function nwList() {
+  const F = nwFavs(); let L = nwAll(); const c = NW.cat; const q = NW.q.trim().toLowerCase();
+  if (c === 'mine') L = L.filter(s => nwIsFav(s, F)); else if (c !== 'all') L = L.filter(s => s.cats.includes(c));
+  if (NW.team) { const k = NW.team; L = NW.st.filter(s => (s.tm || []).length <= 6 ? (s.tm || []).some(x => nwTeam(s.lg, x.id)?.key === k) : nwMain(s).some(t => t.key === k)); if (c !== 'all' && c !== 'mine') L = L.filter(s => s.cats.includes(c)); }
+  else if (c === 'all' && !q) L = L.filter(s => s.kind !== 'move'); // routine transactions live under Trades & moves and team pages
+  if (NW_SET.quiet && c === 'all' && !q) L = L.filter(s => s.kind !== 'analysis');
+  if (q) { const w = q.split(/\s+/); L = L.filter(s => { const h = [s.t, s.d, s.by, nwSrcName(s.src), ...(s.ath || []).slice(0, 12).map(a => a.n), ...nwMain(s).flatMap(t => [t.name, t.abbr]), ...s.also.map(a => a.t)].join(' ').toLowerCase(); return w.every(x => h.includes(x)); }); }
+  const by = { new: (a, b) => b.p - a.p, top: (a, b) => b.score - a.score, cov: (a, b) => b.n - a.n || b.score - a.score }[NW.sort] || ((a, b) => b.p - a.p); return L.slice().sort(by);
+}
+const nwBreaking = () => nwAll().filter(s => s.brk && Date.now() - s.p < NW_BRK_MS).sort((a, b) => b.p - a.p);
+
+// ---------- pieces ----------
+const NW_CERT = { official: ['Official', 'ok', 'From the league transaction log'], confirmed: ['Confirmed', 'ok', 'The story says the team, coach or league announced it'], report: ['Report', 'mid', 'Based on sources — not confirmed by the team'], spec: ['Unconfirmed', 'mid', 'Speculation, expectation or an open question — not established fact'], projection: ['Preview', '', 'A look ahead, not a result'], analysis: ['Analysis', '', 'Opinion or analysis'], final: ['', '', ''], reported: ['', '', ''] };
+const nwCert = s => { const c = NW_CERT[s.cert] || ['']; return c[0] ? `<span class="nwx ${c[1]}" title="${esc(c[2])}">${c[0]}</span>` : ''; };
+const nwImg = (u, w) => { if (!u) return ''; const m = u.match(/^https:\/\/a\.espncdn\.com(\/(?:photo|i|media)\/[^?]+\.(?:jpe?g|png))/i); return m ? `https://a.espncdn.com/combiner/i?img=${m[1]}&w=${w}&h=${Math.round(w * 9 / 16)}&scale=crop&cquality=80` : u; };
+const nwLogo = (t, sz = 16) => t?.logo ? `<img src="${esc(nwImg(t.logo, 80).includes('combiner') ? `https://a.espncdn.com/combiner/i?img=${new URL(t.logo).pathname}&w=80&h=80` : t.logo)}" alt="" width="${sz}" height="${sz}" loading="lazy" onerror="this.remove()">` : '';
+const nwThumb = (s, cls, w) => { const t = nwMain(s)[0]; const tile = `<span class="nwtile" style="--tc:${hex(t?.color)}">${t ? nwLogo(t, 34) : `<svg viewBox="0 0 24 24" width="26" height="26">${ICON.news}</svg>`}</span>`; return `<span class="${cls}">${tile}${s.img && !s.big ? `<img class="nwph" src="${esc(nwImg(s.img, w))}" alt="" loading="lazy" decoding="async" onerror="this.remove()">` : ''}</span>`; };
+const nwTags = (s, F) => nwMain(s).slice(0, 3).map(t => `<span class="nwtm${F.has(t.key) ? ' fav' : ''}">${nwLogo(t)}${esc(t.abbr || t.short)}</span>`).join('');
+const nwSum = s => NW.ai[s.id]?.s || s.d || '';
+const nwIsSaved = id => nwSaved().some(x => x.id === id);
+const nwSaveBtn = s => `<button class="nwsv" data-nws="${esc(s.id)}" aria-pressed="${nwIsSaved(s.id)}" aria-label="Save story"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M6 3.5h12v17l-6-4.5-6 4.5z" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg></button>`;
+const nwMeta = s => `<span class="nws">${esc(nwSrcName(s.src))}${s.n > 1 ? ` <i>+${s.n - 1}</i>` : ''}</span><span>${nwTimeTag(s.p, s.day)}</span>${nwCert(s)}`;
+function nwCard(s, F, lead) {
+  const rd = nwRead.has(s.id); const sum = nwSum(s);
+  return `<article class="nwc${lead ? ' lead' : ''}${rd ? ' rd' : ''}${s.brk ? ' brk' : ''}" data-nwo="${esc(s.id)}" tabindex="0" role="button" aria-label="${esc(s.t)}">${lead ? nwThumb(s, 'nwhero', 800) : ''}<div class="nwb"><div class="nwm">${s.brk ? '<span class="nwbk">Breaking</span>' : ''}${nwMeta(s)}</div><h3>${esc(s.t)}</h3>${sum ? `<p>${esc(sum)}</p>` : ''}<div class="nwf">${nwTags(s, F)}<span class="nwsp"></span>${nwSaveBtn(s)}</div></div>${lead ? '' : nwThumb(s, 'nwth', 240)}</article>`;
+}
+const nwRow = s => `<div class="nwr${nwRead.has(s.id) ? ' rd' : ''}" data-nwo="${esc(s.id)}" tabindex="0" role="button"><div><b>${esc(s.t)}</b><div class="nwm">${nwMeta(s)}</div></div></div>`;
+function nwStatus() {
+  const bad = Object.entries(NW.src).filter(([, v]) => v.err).map(([id, v]) => [nwSrcName(id), v]); const newest = Math.max(0, ...Object.values(NW.src).map(v => v.ok || 0)) || NW.t;
+  if (NW.busy && !NW.st.length) return ['', 'Loading news…'];
+  if (NW.err) return ['bad', NW.t ? `${NW.err}. Showing stories saved ${nwExact(NW.t)}.` : NW.err + '.'];
+  if (Date.now() - newest > 20 * 6e4) return ['warn', `Feeds last refreshed ${nwAgo(newest)}. Stories may be behind.`];
+  if (bad.length) return ['warn', `${[...new Set(bad.map(b => b[0]))].join(', ')} couldn’t refresh${bad[0][1].ok ? ` (last good ${nwAgo(bad[0][1].ok)})` : ''}. Other sources are current.`];
+  return ['ok', `Updated ${nwAgo(newest)}`];
+}
+
+// ---------- the News screen ----------
+function nwView(m, lg) {
+  if (NW.lastRoute && NW.lastRoute !== lg && NW.scope !== 'all') { NW.scope = lg; NW.team = ''; } NW.lastRoute = lg; NW.shown = 20; NW.pend = 0; if (!NW.st.length && NW.raw.length) nwBuild();
+  m.innerHTML = `<div id="nw"><div class="nwhead"><div class="nwst" id="nwSt" role="status"></div><div class="row" style="flex-wrap:nowrap;gap:2px"><button class="nwi" id="nwRecapB">Recap</button><button class="nwi" id="nwQb" aria-label="Search news"><svg viewBox="0 0 24 24" width="20" height="20"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15.5 15.5L21 21" stroke="currentColor" stroke-width="2"/></svg></button><button class="nwi" id="nwSetB" aria-label="News settings"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M4 7h10M18 7h2M4 17h2M10 17h10" stroke="currentColor" stroke-width="2"/><circle cx="16" cy="7" r="2.3" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="8" cy="17" r="2.3" fill="none" stroke="currentColor" stroke-width="2"/></svg></button></div></div>
+   <input id="nwQ" type="search" placeholder="Player, team or keyword" value="${esc(NW.q)}" ${NW.q ? '' : 'hidden'} autocomplete="off" aria-label="Search news">
+   <div class="nwbar"><div class="seg" role="group" aria-label="League">${[['all', 'All'], ['nfl', 'NFL'], ['cfb', 'College']].map(([k, l]) => `<button data-sc="${k}">${l}</button>`).join('')}</div><select id="nwTm" aria-label="Team"></select></div>
+   <div class="nwcats" id="nwCats" role="tablist" aria-label="Categories"></div><div id="nwFeed"></div></div>`;
+  const paint = () => { nwDraw(); };
+  m.querySelectorAll('[data-sc]').forEach(b => b.onclick = () => { NW.scope = b.dataset.sc; LS.set('nw:scope', NW.scope); NW.team = ''; NW.shown = 20; paint(); });
+  $('nwQb').onclick = () => { const q = $('nwQ'); q.hidden = !q.hidden; if (q.hidden) { NW.q = ''; q.value = ''; paint(); } else q.focus(); }; $('nwQ').oninput = e => { clearTimeout(NW.qt); NW.qt = setTimeout(() => { NW.q = e.target.value; NW.shown = 20; paint(); }, 140); };
+  $('nwTm').onchange = e => { NW.team = e.target.value; NW.shown = 20; paint(); if (NW.team) nwTeamFeed(NW.team).then(() => nwOn() && nwDraw()); };
+  $('nwSetB').onclick = nwSettings; $('nwRecapB').onclick = nwRecap; paint(); if (NW.team) nwTeamFeed(NW.team).then(() => nwOn() && nwDraw());
+  const need = Date.now() - NW.t > 45000 || !NW.st.length; if (need) return nwRefresh(true); return Promise.resolve();
+}
+async function nwRefresh(quiet) { let fresh = []; const dot = $('nwSt'); if (dot) dot.classList.add('spin'); try { fresh = await nwLoad(); } catch (e) {} if (dot) dot.classList.remove('spin'); if (!nwOn() || !$('nwFeed')) return;
+  if (window.scrollY > 400 && fresh.length) { NW.pend += fresh.length; nwPill(); nwDrawHead(); } else { const y = window.scrollY; nwDraw(); window.scrollTo(0, y); } if (!quiet && !NW.err) toast(fresh.length ? `${fresh.length} new ${fresh.length === 1 ? 'story' : 'stories'}` : 'News is up to date'); }
+function nwPill() { let p = $('nwPill'); if (!p) { p = document.createElement('button'); p.id = 'nwPill'; $('nw').append(p); p.onclick = () => { NW.pend = 0; p.remove(); nwDraw(); window.scrollTo({ top: 0, behavior: 'smooth' }); }; } p.textContent = `↑ ${NW.pend} new ${NW.pend === 1 ? 'story' : 'stories'}`; }
+function nwDrawHead() {
+  const st = nwStatus(); if ($('nwSt')) $('nwSt').innerHTML = `<i class="${st[0]}"></i><span>${esc(st[1])}</span>`; document.querySelectorAll('#nw [data-sc]').forEach(b => { const on = b.dataset.sc === NW.scope; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+  const F = nwFavs(); const A = nwAll(); const cats = [NW_CATS[0], ...(F.size ? [['mine', '★ My teams']] : []), ...NW_CATS.slice(1).filter(c => !(c[0] === 'portal' && NW.scope === 'nfl')), ['saved', 'Saved']]; if (!cats.some(c => c[0] === NW.cat)) NW.cat = 'all'; const nb = nwBreaking().length;
+  const bar = $('nwCats'), x = bar.scrollLeft; bar.innerHTML = cats.map(([k, l]) => `<button role="tab" aria-selected="${k === NW.cat}" class="${k === NW.cat ? 'on' : ''}" data-cat="${k}">${esc(l)}${k === 'breaking' && nb ? ` <em>${nb}</em>` : ''}</button>`).join(''); bar.scrollLeft = x;
+  bar.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { NW.cat = b.dataset.cat; NW.shown = 20; nwDraw(); const on = bar.querySelector('.on'); if (on) bar.scrollTo({ left: on.offsetLeft - 60, behavior: 'smooth' }); });
+  const sel = $('nwTm'); const sig = [NW.scope, NW.team, TEAMS.length, CFB.teams.length, [...F].join()].join('|'); if (sel && sel.dataset.sig !== sig) { sel.dataset.sig = sig; const o = t => `<option value="${esc(t.key)}" ${t.key === NW.team ? 'selected' : ''}>${esc(t.lg === 'nfl' ? t.name : t.short)}</option>`; const n = NW.scope !== 'cfb' ? TEAMS.map(t => nwTeam('nfl', t.id)) : [], c = NW.scope !== 'nfl' ? CFB.teams.map(t => nwTeam('cfb', t.id)).filter(Boolean).sort((a, b) => a.short.localeCompare(b.short)) : []; const fv = [...n, ...c].filter(t => F.has(t.key));
+    sel.innerHTML = `<option value="">All teams</option>${fv.length ? `<optgroup label="My teams">${fv.map(o).join('')}</optgroup>` : ''}${n.length ? `<optgroup label="NFL">${n.map(o).join('')}</optgroup>` : ''}${c.length ? `<optgroup label="College">${c.map(o).join('')}</optgroup>` : ''}`; sel.value = NW.team; }
+}
+const NW_SKEL = `<div class="nwsk"><div class="sk" style="height:190px;border-radius:14px"></div>${'<div class="nwskr"><div><div class="sk" style="width:40%"></div><div class="sk"></div><div class="sk" style="width:75%"></div></div><div class="sk" style="height:66px"></div></div>'.repeat(4)}</div>`;
+function nwDraw() {
+  const el = $('nwFeed'); if (!el) return; nwDrawHead(); const F = nwFavs();
+  if (NW.cat === 'saved') { const S = nwSaved(), R = nwRecent().filter(r => !S.some(s => s.id === r.id)); el.innerHTML = `<h2>Saved</h2>${S.length ? S.map(s => nwCard(s, F)).join('') : '<p class="mut">Tap the bookmark on any story to keep it here. Saved stories open offline.</p>'}${R.length ? `<h2>Recently viewed</h2>${R.map(nwRow).join('')}` : ''}`; return; }
+  if (!NW.st.length) { el.innerHTML = NW.err ? `<div class="na"><b>News couldn’t load.</b> ${esc(NW.err)}. Nothing is saved on this device yet.<br><button class="sm" style="margin-top:8px" onclick="nwRefresh()">Try again</button></div>` : NW_SKEL; return; }
+  const L = nwList(); const plain = NW.cat === 'all' && !NW.team && !NW.q; const B = plain ? nwBreaking().slice(0, 3) : []; const inB = new Set(B.map(s => s.id)); let main = L.filter(s => !inB.has(s.id)); let html = '';
+  if (B.length) html += `<section class="nwbrk" aria-label="Breaking news"><div class="nwbh"><span class="nwbk">Breaking</span></div>${B.map(s => `<div class="nwbr" data-nwo="${esc(s.id)}" tabindex="0" role="button"><b>${esc(s.t)}</b><div class="nwm">${nwMeta(s)}${nwTags(s, F)}</div></div>`).join('')}</section>`;
+  if (plain && F.size) { const mine = NW.st.filter(s => (NW.scope === 'all' || s.lg === NW.scope) && s.kind !== 'move' && !inB.has(s.id) && nwIsFav(s, F) && Date.now() - s.p < 3 * 864e5).sort((a, b) => b.score - a.score).slice(0, 3); if (mine.length) { const ids = new Set(mine.map(s => s.id)); main = main.filter(s => !ids.has(s.id)); html += `<section class="nwmine"><div class="nwsh"><h2>My teams</h2><a role="button" tabindex="0" data-nwcat="mine">See all</a></div>${mine.map(nwRow).join('')}</section>`; } }
+  const title = NW.team ? nwTeamByKey(NW.team)?.name || 'Team' : NW.q ? `“${NW.q}”` : plain ? 'Latest' : [...NW_CATS, ['mine', 'My teams']].find(c => c[0] === NW.cat)?.[1]; let lead = null;
+  if (plain && NW.sort !== 'cov') { const c = main.filter(s => s.kind === 'news' && s.img && !s.big && Date.now() - s.p < 18 * 36e5).sort((a, b) => b.score - a.score)[0]; if (c) { lead = c; main = main.filter(s => s !== c); } }
+  html += `${lead ? nwCard(lead, F, true) : ''}<div class="nwsh"><h2>${esc(title)}</h2><select id="nwSort" aria-label="Sort">${[['new', 'Newest'], ['top', 'Most important'], ['cov', 'Most covered']].map(([k, l]) => `<option value="${k}" ${NW.sort === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>`;
+  html += main.length ? `<div class="nwl">${main.slice(0, NW.shown).map(s => nwCard(s, F)).join('')}</div>${main.length > NW.shown ? `<button id="nwMore" style="width:100%;margin-top:10px">Show more (${main.length - NW.shown})</button>` : ''}` : `<p class="mut">${NW.cat === 'breaking' ? 'No breaking news right now. Only major, sourced events from the last 6 hours appear here.' : NW.q ? 'No story matches that search.' : NW.cat === 'mine' ? 'Nothing new for your teams in the last few days.' : 'No stories here in the last few days.'}</p>`;
+  if (NW.cat === 'injury' && NW.scope !== 'cfb') html += `<div id="nwInj"></div>`;
+  html += `<p class="note nwft">${NW.mode === 'direct' ? 'Reading ESPN directly. CBS Sports, NBC Sports and NCAA.com appear once your Cloudflare worker has the current code. ' : ''}Labels come from each story’s own wording. “Most covered” counts outlets, not clicks.</p>`;
+  el.innerHTML = html; $('nwSort').onchange = e => { NW.sort = e.target.value; LS.set('nw:sort', NW.sort); nwDraw(); }; if ($('nwMore')) $('nwMore').onclick = () => { NW.shown += 20; const y = window.scrollY; nwDraw(); window.scrollTo(0, y); }; el.querySelector('[data-nwcat]')?.addEventListener('click', e => { NW.cat = 'mine'; nwDraw(); });
+  if ($('nwInj')) nwInjuries($('nwInj'));
+}
+// Official NFL designations with practice notes (ESPN's league injury feed), slimmed before it is stored.
+async function nwInjFeed() { return cached('nwinj', 30 * 6e4, async () => { const j = await getJSON(SITE + '/injuries'); const out = []; (j.injuries || []).forEach(t => (t.injuries || []).forEach(i => { const a = i.athlete || {}; const href = (a.links || []).map(l => l.href || '').join(' '); const id = (href.match(/\/id\/(\d+)/) || [])[1] || String(a.id || ''); out.push({ tid: String(t.id), id, n: a.displayName || '', pos: a.position?.abbreviation || '', head: a.headshot?.href || '', st: i.status || '', d: i.date || '', c: nwText(i.shortComment, 260), inj: i.details?.type || '' }); })); if (!out.length) throw new Error('injury feed was empty'); return out.filter(x => Date.now() - Date.parse(x.d) < 8 * 864e5); }); }
+async function nwInjuries(el) {
+  el.innerHTML = '<div class="nwsh"><h2>Official designations</h2></div><div class="sk"></div><div class="sk"></div>';
+  let L; try { L = await nwInjFeed(); } catch (e) { if (el.isConnected) el.innerHTML = `<div class="nwsh"><h2>Official designations</h2></div><p class="note">The league injury feed couldn’t refresh. <a href="#injuries">Open Injury Center</a></p>`; return; } if (!el.isConnected) return;
+  const F = nwFavs(); const q = NW.q.toLowerCase(); L = L.map(x => Object.assign({ t: nwTeam('nfl', x.tid) }, x)).filter(x => x.t && (!NW.team || x.t.key === NW.team) && (!q || (x.n + ' ' + x.t.name).toLowerCase().includes(q))).sort((a, b) => (F.has(b.t.key) - F.has(a.t.key)) || Date.parse(b.d) - Date.parse(a.d)); let n = 12;
+  const draw = () => { el.innerHTML = `<div class="nwsh"><h2>Official designations</h2><a href="#injuries">Injury Center</a></div>${L.slice(0, n).map(x => { const a = avNorm(x.st); return `<div class="nwp" data-nwpl="${esc(x.id)}">${plHead(x.head, 36)}<div><b>${esc(x.n)}</b> <span class="note">${esc(x.pos)} · ${esc(x.t.abbr)}</span><div class="note">${esc(x.c || x.inj)}</div></div><div style="text-align:right">${a ? `<span class="avc ${a.cls}">${esc(a.label)}</span>` : ''}<div class="note">${nwAgo(Date.parse(x.d))}</div></div></div>`; }).join('') || '<p class="mut">No current entries.</p>'}${L.length > n ? `<button class="sm" id="nwInjM">Show more (${L.length - n})</button>` : ''}<p class="note">ESPN league injury feed ${metaTag('nwinj')}</p>`; if ($('nwInjM')) $('nwInjM').onclick = () => { n += 30; draw(); }; }; draw();
+}
+
+// ---------- story detail ----------
+const nwFind = id => NW.st.find(s => s.id === id || s.also.some(a => a.id === id)) || nwSaved().find(s => s.id === id) || nwRecent().find(s => s.id === id);
+const nwSlim = s => { const o = Object.assign({}, s); Object.keys(o).forEach(k => k[0] === '_' && delete o[k]); o.ath = (o.ath || []).slice(0, 8); o.tm = (o.tm || []).slice(0, 6); o.ai_ = NW.ai[s.id] || s.ai_; return o; };
+function nwToggleSave(id) { const S = nwSaved(); const has = S.some(x => x.id === id); const s = nwFind(id); if (!has && !s) return; LS.set('nw:saved', has ? S.filter(x => x.id !== id) : [nwSlim(s), ...S].slice(0, 100)); document.querySelectorAll('[data-nws]').forEach(b => { if (b.dataset.nws === id) b.setAttribute('aria-pressed', !has); }); toast(has ? 'Removed from saved' : 'Saved'); if (nwOn() && NW.cat === 'saved') nwDraw(); }
+function nwMark(s) { nwRead.add(s.id); LS.set('nw:read', [...nwRead].slice(-500)); LS.set('nw:recent', [nwSlim(s), ...nwRecent().filter(x => x.id !== s.id)].slice(0, 15)); document.querySelectorAll('.nwc,.nwr').forEach(e => { if (e.dataset.nwo === s.id) e.classList.add('rd'); }); nwBadge(); }
+let NW_OPEN = 0;
+async function nwOpen(id) {
+  const s = nwFind(id); if (!s) { toast('That story has rolled out of the feed'); return; } const n = ++NW_OPEN; nwMark(s); const F = nwFavs(); const alive = () => n === NW_OPEN && $('nwD');
+  const sumBox = () => { const a = NW.ai[s.id] || s.ai_; const extra = s.also.filter(x => x.d && x.d.length > 30).slice(0, 3);
+    return a ? `<div class="nwsum"><h4>AI summary</h4><p>${esc(a.s)}</p>${a.k?.length ? `<details open><summary>More detail</summary><ul>${a.k.map(k => `<li>${esc(k)}</li>`).join('')}</ul></details>` : ''}<p class="note">Written by AI from ${esc(nwSrcName(s.src))}’s article, then checked: any name or number not in the article is rejected.</p></div>`
+      : `<div class="nwsum"><h4>Summary from ${esc(nwSrcName(s.src))}</h4><p>${esc(s.d || 'This outlet’s feed doesn’t include a summary. Open the article for the details.')}</p>${extra.length ? `<ul>${extra.map(x => `<li><b>${esc(nwSrcName(x.src))}:</b> ${esc(x.d)}</li>`).join('')}</ul>` : ''}</div>`; };
+  const C = { official: 'This is an official roster move from the league transaction log.', confirmed: 'Confirmed: the story says the team, coach or league announced it.', report: 'Report: based on sources. The team hasn’t confirmed it in this story.', spec: 'Unconfirmed: this describes a possibility or expectation, not an established fact.', analysis: 'Analysis or opinion, not a news report.', projection: 'Preview: predictions and expectations, not results.', reported: `Reported by ${nwSrcName(s.src)}${s.n > 1 ? ` and ${s.n - 1} other outlet${s.n > 2 ? 's' : ''}` : ''}.`, final: 'Game story: based on a finished or played game.' }[s.cert] || '';
+  $('sheetIn').innerHTML = `<div id="nwD">${s.img && !s.big ? `<span class="nwhero">${nwThumb(s, 'nwhin', 800)}</span>${s.cr ? `<div class="nwcr">${esc(s.cr)}</div>` : ''}` : ''}<div class="nwm" style="margin-top:10px">${s.brk ? '<span class="nwbk">Breaking</span>' : ''}<span class="nws">${esc(nwSrcName(s.src))}</span>${nwCert(s)}${nwTags(s, F)}</div><h1>${esc(s.t)}</h1>
+   <div class="note">${s.by ? `By ${esc(s.by)} · ` : ''}${s.day ? 'Dated' : 'Published'} ${esc(nwExact(s.p, s.day))}${s.u ? ` · Updated ${esc(nwExact(s.u))}` : ''}</div>
+   <div class="row nwact"><a class="nwgo" href="${esc(s.url)}" target="_blank" rel="noopener noreferrer">Read at ${esc(nwSrcName(s.src).split(' · ')[0])}</a><button class="sm" id="nwDs" aria-pressed="${nwIsSaved(s.id)}">${nwIsSaved(s.id) ? 'Saved' : 'Save'}</button><button class="sm" id="nwDsh">Share</button></div>
+   <p class="nwcf ${s.cert}">${esc(C)}</p><div id="nwDsum">${sumBox()}</div><div id="nwWhy"></div><div id="nwPl"></div><div id="nwIm"></div>
+   ${s.also.length ? `<h2>More coverage of this story</h2>${s.also.map(a => `<a class="nwal" href="${esc(a.url)}" target="_blank" rel="noopener noreferrer"><b>${esc(a.t)}</b><span class="note">${esc(nwSrcName(a.src))}${a.by ? ' · ' + esc(a.by) : ''} · ${nwTimeTag(a.p)}</span></a>`).join('')}` : ''}<div id="nwRel"></div></div>`;
+  showSheet('News'); $('nwDs').onclick = () => { nwToggleSave(s.id); $('nwDs').textContent = nwIsSaved(s.id) ? 'Saved' : 'Save'; }; $('nwDsh').onclick = async () => { try { if (navigator.share) await navigator.share({ title: s.t, url: s.url }); else { await navigator.clipboard.writeText(s.url); toast('Link copied'); } } catch (e) {} };
+  const T = new Set(nwMain(s).map(t => t.key)), P = new Set((s.ath || []).slice(0, 6).map(a => a.id)); const rel = NW.st.filter(x => x !== s && x.id !== s.id && x.kind !== 'move' && x.lg === s.lg).map(x => [x, (x.ath || []).slice(0, 6).filter(a => P.has(a.id)).length * 3 + nwMain(x).filter(t => T.has(t.key)).length * 2]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1] || b[0].p - a[0].p).slice(0, 4); if (rel.length) $('nwRel').innerHTML = `<h2>Related</h2>${rel.map(x => nwRow(x[0])).join('')}`;
+  const why0 = nwWhy(s, null); $('nwWhy').innerHTML = why0 ? `<h2>Why it matters</h2><p>${why0}</p>` : '';
+  if (NW.mode === 'worker' && NW.aiOn && !NW.ai[s.id] && !s.ai_ && s.kind !== 'move') fetch(`${nwBase()}/api/news/summary?id=${encodeURIComponent(s.id)}`, { signal: AbortSignal.timeout(25000) }).then(r => r.ok ? r.json() : null).then(j => { if (j?.ai) { NW.ai[s.id] = j.ai; nwStore(); if (alive()) $('nwDsum').innerHTML = sumBox(); } }).catch(() => {});
+  try { const teams = nwMain(s).slice(0, 2); const nx = {}; await Promise.all(teams.map(async t => { nx[t.key] = await nwNext(t).catch(() => null); })); if (!alive()) return; const why = nwWhy(s, { teams, nx }); if (why) $('nwWhy').innerHTML = `<h2>Why it matters</h2><p>${why}</p>`;
+    const pl = await nwPlayers(s, teams, nx); if (!alive()) return; nwPaintPlayers(s, pl); await nwImpact(s, teams, nx, pl, alive); } catch (e) { console.error(e); }
+}
+// Next unplayed game for a team, from the app's own schedule data
+async function nwNext(t) {
+  if (t.lg === 'nfl') { const cur = await loadCurrent(); const f = L => L.filter(g => (g.home === t.abbr || g.away === t.abbr) && !g.done && !/cancel/i.test(g.detail || '')).sort((a, b) => new Date(a.date) - new Date(b.date))[0]; const g = f(cur.events || []); if (g) return g; if (+(cur.type || 2) === 2) for (const w of [cur.week + 1, cur.week + 2]) if (w <= 18) { const x = f(await loadWeek(cur.year, 2, w)); if (x) return x; } if (+cur.type === 3) { const x = f(await loadWeek(cur.year, 3, cur.week + 1).catch(() => [])); if (x) return x; } return null; }
+  const cur = await cfbCurrent(); return (await cfbSchedule(t.id, cur.year)).find(g => !g.done && Date.parse(g.date) > Date.now() - 5 * 36e5) || null;
+}
+const nwOpp = (t, g) => t.lg === 'nfl' ? (g.home === t.abbr ? `vs ${TM[g.away]?.nick || g.away}` : `at ${TM[g.home]?.nick || g.home}`) : (g.h.id === t.id ? `vs ${g.a.short}` : `${g.neutral ? 'vs' : 'at'} ${g.h.short}`);
+const nwWhen = d => new Date(d).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+// Plain rules + the app's own schedule and standings. Nothing here is generated text about the story itself.
+function nwWhy(s, X) {
+  const t = X?.teams?.[0] || nwMain(s)[0]; const g = t && X?.nx?.[t.key]; const nm = t ? esc(t.short) : 'the team'; const next = g ? ` ${nm} next play ${esc(nwOpp(t, g))}, ${esc(nwWhen(g.date))}.` : ''; const rec = t && t.lg === 'nfl' && STANDINGS?.[t.abbr] ? (() => { const r = STANDINGS[t.abbr]; return ` They’re ${r.w}-${r.l}${r.t ? '-' + r.t : ''}${r.seed && r.seed <= 7 ? `, currently the No. ${r.seed} seed` : ''}.`; })() : ''; const hedge = s.cert === 'spec' || s.cert === 'report' ? 'If this holds up: ' : '';
+  const W = { qb: `Quarterback is the position that moves a game most: scoring, passing production, turnovers and win probability all follow it.${next}${rec}`, start: `A lineup change shifts who gets the snaps and how opponents prepare.${next}`, out: `A missing regular changes the depth chart and can shift the matchup.${next}${rec}`, season: `This is a rest-of-season absence, so it affects every remaining game, not just the next one.${next}${rec}`, inj: `Availability isn’t settled by this story. The practice reports and final designation will decide it.${next}`, susp: `A suspension takes a player off the field for reasons a depth chart can’t predict, and it usually has a fixed length.${next}`, trade: `A trade changes two rosters at once, and the new player usually needs time before a full role.${next}`, coach: `A coaching change can alter scheme, play-calling and staff${s.lg === 'cfb' ? ', and often triggers portal and recruiting movement' : ''}.${next}${rec}`, coachnews: `Staff decisions shape scheme and who runs the program next.${next}`, commit: `A portal or recruiting decision changes next season’s depth chart for the program he joins and the one he leaves.`, playoff: `This changes the playoff picture: who’s in, seeding or matchups.${rec}`, league: 'League and rules decisions affect every team, not just one matchup.', move: `Roster moves show how the team is covering a need this week.${next}` };
+  let o = s.kind === 'preview' ? (g ? `A look ahead.${next}` : '') : s.kind === 'recap' ? `The result feeds the standings, tiebreakers and the app’s team ratings.${rec}` : s.kind === 'analysis' ? '' : s.kind === 'move' ? `An official roster change.${next}` : W[s.evt] || (g ? next.trim() : ''); return o ? hedge + (hedge ? o[0].toLowerCase() + o.slice(1) : o) : '';
+}
+// People in the story, matched to the app's existing rosters by ESPN id (or exact full name on a tagged team). No new player records are created.
+async function nwPlayers(s, teams, nx) {
+  const txt = [s.t, s.d, ...s.also.map(a => a.t + ' ' + (a.d || ''))].join(' '); const RO = await Promise.all(teams.map(t => (t.lg === 'nfl' ? loadRoster(t.id) : cfbRoster(t.id)).catch(() => []))); const out = new Map(); const base = n => n.replace(/\s+(Jr\.?|Sr\.?|I{2,3}|IV|V)$/i, '');
+  RO.forEach((R, i) => R.forEach(p => { if (p.name && txt.includes(base(p.name))) out.set(p.id, { id: p.id, n: p.name, p, t: teams[i], ver: true }); })); // full name must appear
+  (s.ath || []).forEach(a => { if (out.has(a.id) || !(txt.includes(base(a.n)) || (s.ath.length <= 2 && s.kind !== 'analysis'))) return; const i = RO.findIndex(R => R.some(p => p.id === a.id)); out.set(a.id, { id: a.id, n: a.n, p: i >= 0 ? RO[i].find(p => p.id === a.id) : null, t: i >= 0 ? teams[i] : null, ver: i >= 0 }); });
+  const L = [...out.values()].slice(0, 6); const names = L.map(x => x.n); const cx = {};
+  if (s.lg === 'nfl') await Promise.all(teams.map(async t => { const g = nx[t.key]; if (!g) return; const sm = await loadSummary(g.id).catch(() => null); cx[t.key] = await avGameCtx('nfl', g, t.abbr, t.id, sm); }));
+  L.forEach(x => { x.claim = ['news', 'move'].includes(s.kind) || s.cats.includes('injury') ? [s, ...s.also.map(a => ({ t: a.t, d: a.d }))].map(i => nwPlayerClaim(i, x.n, names)).filter(Boolean).sort((a, b) => (a.k === 'hurt') - (b.k === 'hurt') || a.spec - b.spec)[0] || null : null; x.g = x.t && nx[x.t.key]; if (x.p && x.t) x.av = x.t.lg === 'nfl' ? plAvFor(x.p, cx[x.t.key] || { lg: 'nfl' }) : avResolve({ id: x.id, name: x.n, rosterStatus: x.p.status, inj: x.p.inj, injDate: x.p.injDate }, { lg: 'cfb' }); }); return L;
+}
+// A news-based status may be used in predictions only when ALL hold: definite "out/IR" wording about this player, team-announced or carried by 2+ outlets, and he is on that team's roster.
+const nwCanUse = (s, x) => s.lg === 'nfl' && x.ver && x.g && x.g.state === 'pre' && x.claim && !x.claim.spec && ['out', 'ir'].includes(x.claim.k) && ['news', 'move'].includes(s.kind) && (['confirmed', 'official'].includes(s.cert) || (s.cert === 'reported' && s.n >= 2)) && Date.now() - s.p < 7 * 864e5;
+function nwPaintPlayers(s, L) {
+  const el = $('nwPl'); if (!el || !L.length) return;
+  el.innerHTML = `<h2>Players in this story</h2>${L.map((x, i) => { const o = NWO[x.id]; const can = nwCanUse(s, x); const already = x.av && avOut(x.av) && !o; const c = x.claim;
+    return `<div class="nwpx"><div class="nwp" data-nwpi="${i}">${plHead(x.p?.head || (s.lg === 'nfl' ? `https://a.espncdn.com/combiner/i?img=/i/headshots/nfl/players/full/${esc(x.id)}.png&w=96&h=70` : ''), 42)}<div><b>${esc(x.n)}</b> <span class="note">${esc([x.p?.pos, x.t?.abbr].filter(Boolean).join(' · '))}</span>${c ? `<div class="note">Story: <b class="${['out', 'ir'].includes(c.k) ? 'bad' : c.k === 'hurt' || c.k === 'back' || c.k === 'start' ? '' : 'warn'}">${esc(c.label)}</b>${c.spec ? ' (not certain)' : ''}</div>` : ''}</div><div style="text-align:right">${x.av ? `${avChip(x.av)}<div class="note">app status</div>` : ''}</div></div>
+     ${o ? `<div class="nwuse on">Predictions are using this: ${esc(o.label)} for ${esc(o.vs)}.<button class="sm" data-nwun="${esc(x.id)}">Undo</button></div>` : can && !already ? `<div class="nwuse">The official report doesn’t list him out yet.<button class="sm" data-nwus="${i}">Use in predictions</button></div>` : already ? '<div class="note nwn">Official status matches. The simulator already accounts for it.</div>' : c && ['out', 'ir', 'doubt', 'q'].includes(c.k) && !already && s.lg === 'nfl' && x.av ? '<div class="note nwn">App status stays as is until an official report or a confirmed story backs this up.</div>' : ''}</div>`; }).join('')}${s.lg === 'cfb' ? '<p class="note">College teams rarely publish availability, so status is often unknown.</p>' : ''}`;
+  el.querySelectorAll('[data-nwpi]').forEach(b => b.onclick = () => { const x = L[+b.dataset.nwpi]; s.lg === 'nfl' ? playerSheet(x.id) : cfbPlayerSheet(x.id, x.p || { name: x.n }, x.t?.id); });
+  el.querySelectorAll('[data-nwus]').forEach(b => b.onclick = () => { const x = L[+b.dataset.nwus]; NWO[x.id] = { k: x.claim.k === 'ir' ? 'ir' : 'out', label: x.claim.k === 'ir' ? 'IR' : 'Out', name: x.n, team: x.t.abbr, pos: x.p?.pos || '', gid: x.g.id, gd: x.g.date, vs: nwOpp(x.t, x.g), t: s.p, at: Date.now(), src: nwSrcName(s.src), sid: s.id, title: s.t }; nwoSave(); toast(`${x.n} is out in predictions`); nwOpen(s.id); });
+  el.querySelectorAll('[data-nwun]').forEach(b => b.onclick = () => { delete NWO[b.dataset.nwun]; nwoSave(); toast('Back to the official status'); nwOpen(s.id); });
+}
+
+// ---------- verified news → availability (every prediction reads availability through avResolve, so this is the only hook needed) ----------
+const NWO = LS.get('nw:over', {}); const nwoSave = () => { LS.set('nw:over', NWO); AVC.t = 0; };
+Object.keys(NWO).forEach(k => { if (Date.parse(NWO[k].gd) + 6 * 36e5 < Date.now()) delete NWO[k]; });
+{ const _r = avResolve; avResolve = function (p, ctx = {}) { const base = _r(p, ctx); const o = p && p.id && NWO[String(p.id)]; if (!o || ctx.state === 'in' || ctx.state === 'post' || !ctx.gameDate || Math.abs(Date.parse(ctx.gameDate) - Date.parse(o.gd)) > 864e5) return base;
+  if (base.play === 0) return base; const rep = Array.isArray(ctx.report) ? ctx.report.filter(x => String(x.id) === String(p.id) && x.date && Date.parse(x.date) > o.t + 36e5)[0] : null; if (rep) return base; // a newer official designation always wins
+  return { k: o.k, label: o.label, play: 0, cls: 'bad', src: `Verified news: ${o.src}`, date: new Date(o.t).toISOString(), news: o.sid }; }; }
+
+// ---------- what it could mean for the next game ----------
+const NW_FX = { QB: ['Passing production, sack and turnover risk, total scoring', 'More defensive snaps if drives stall'], RB: ['Run efficiency and early-down production', ''], FB: ['Short-yardage running', ''], WR: ['Passing efficiency and explosive plays', ''], TE: ['Short passing, red zone and run blocking', ''], OT: ['Pass protection and outside runs', ''], G: ['Interior protection and inside runs', ''], C: ['Protection calls and inside runs', ''], OL: ['Pass protection and run blocking', ''], DE: ['', 'Pass rush and sack rate'], EDGE: ['', 'Pass rush and sack rate'], DT: ['', 'Run defense and interior pressure'], NT: ['', 'Run defense'], DL: ['', 'Pass rush and run defense'], LB: ['', 'Run defense and short coverage'], CB: ['', 'Pass coverage and yards per catch allowed'], S: ['', 'Deep coverage and big plays allowed'], DB: ['', 'Pass coverage'], PK: ['Field-goal points', ''], K: ['Field-goal points', ''] };
+async function nwImpact(s, teams, nx, pl, alive) {
+  const el = $('nwIm'); if (!el || !['news', 'move', 'preview'].includes(s.kind)) return; const matter = ['qb', 'start', 'out', 'season', 'susp', 'trade', 'inj', 'coach'].includes(s.evt) || s.kind === 'preview'; const T = teams.filter(t => nx[t.key]); if (!matter || !T.length) return;
+  const games = new Map(); T.forEach(t => { const g = nx[t.key]; if (!games.has(g.id)) games.set(g.id, { g, ts: [t] }); else games.get(g.id).ts.push(t); }); const unver = s.cert === 'spec' || s.cert === 'report';
+  const hurt = pl.filter(x => x.t && x.claim && ['out', 'ir', 'doubt', 'q', 'hurt', 'window'].includes(x.claim.k)); const lostQB = hurt.find(x => x.p?.pos === 'QB' && ['out', 'ir'].includes(x.claim.k) && !x.claim.spec); const fx = hurt.map(x => { const f = NW_FX[x.p?.pos]; return f ? `<li><b>${esc(x.n)}</b> (${esc(x.p.pos)}, ${esc(x.t.abbr)}). ${[f[0] && `Offense: ${f[0].toLowerCase()}.`, f[1] && `Defense: ${f[1].toLowerCase()}.`].filter(Boolean).join(' ')}</li>` : ''; }).join('');
+  const L = [...games.values()].slice(0, 2); const head = `<h2>What it could mean</h2>${unver ? '<p class="nwcf spec">This isn’t verified, so predictions ignore it.</p>' : ''}${fx ? `<ul class="nwfx">${fx}</ul>` : ''}`;
+  const card = (x, body) => { const g = x.g, nfl = s.lg === 'nfl'; const a = nfl ? g.away : cfbAb(g.a), h = nfl ? g.home : cfbAb(g.h); return `<div class="card nwg"><div class="row" style="justify-content:space-between"><b>${nfl ? logo(a) : cfbLogo(g.a)}${esc(a)} ${g.neutral ? 'vs' : '@'} ${nfl ? logo(h) : cfbLogo(g.h)}${esc(h)}</b><span class="note">${esc(nwWhen(g.date))}</span></div>${body}<div class="row" style="margin-top:8px"><button class="sm" data-nwsim="${esc(g.id)}">Run full simulation</button></div></div>`; };
+  const bind = () => el.querySelectorAll('[data-nwsim]').forEach(b => b.onclick = () => { const g = games.get(b.dataset.nwsim).g; closeSheet(); if (s.lg === 'nfl') { LS.set('simsel', { ev: g.id }); location.hash = 'sim'; } else { LS.set('cfb:simsel', { ev: g.id, h: cfbSel(g.h), a: cfbSel(g.a), neutral: g.neutral, line: g.line, total: g.total, name: g.note }); location.hash = 'cfb-sim'; } });
+  el.innerHTML = head + L.map(x => card(x, '<div class="sk" style="width:70%"></div>')).join(''); bind();
+  let P = null; try { P = s.lg === 'nfl' ? await nwRateNfl() : await cfbRatings(); } catch (e) {} if (!alive()) return; const pct = v => pc(v, 0);
+  el.innerHTML = head + L.map(x => { const g = x.g; let b = ''; try {
+      if (s.lg === 'nfl' && P) { const env = glsEnvNfl(g, P.games); const p0 = predGame(P.R, g.home, g.away, g.neutral, env); const ln = (q, l) => `<div class="nwpr"><span>${l}</span><span>${esc(g.away)} ${Math.round(q.ap)} – ${Math.round(q.hp)} ${esc(g.home)}</span><b>${q.p >= .5 ? esc(g.home) + ' ' + pct(q.p) : esc(g.away) + ' ' + pct(1 - q.p)}</b></div>`; const qt = lostQB && x.ts.find(t => t.key === lostQB.t.key);
+        b = ln(p0, 'Baseline'); if (qt && !unver) { const p1 = predGame(P.R, g.home, g.away, g.neutral, Object.assign({}, env, qt.abbr === g.home ? { qbH: true } : { qbA: true })); const d = (qt.abbr === g.home ? p1.p - p0.p : p0.p - p1.p) * 100; b += ln(p1, 'QB change') + `<p class="note">The score model’s average starting-QB change lowers ${esc(qt.abbr)}’s win chance by about ${Math.max(0, Math.round(-d))} points. It assumes ${esc(lostQB.n)} was the starter. The full simulation uses the backup’s own numbers. ${tag('model')}</p>`; } else b += `<p class="note">${fx && !unver ? 'The score-only baseline doesn’t include this. The full simulation drops starters who are officially out or doubtful.' : 'Model baseline from this season’s results.'} ${tag('model')}</p>`; }
+      else if (P && P.r?.[g.h.id] != null && P.r?.[g.a.id] != null) { const q = cfbPred(P, g.h.id, g.a.id, g.neutral, g.date); b = `<div class="nwpr"><span>Baseline</span><span>${esc(cfbAb(g.a))} ${Math.round(q.ap)} – ${Math.round(q.hp)} ${esc(cfbAb(g.h))}</span><b>${q.p >= .5 ? esc(cfbAb(g.h)) + ' ' + pct(q.p) : esc(cfbAb(g.a)) + ' ' + pct(1 - q.p)}</b></div><p class="note">The college model has no injury or roster input, so this news isn’t in the number. ${tag('model')}</p>`; }
+      else b = '<p class="note">No projection available for this game yet.</p>'; } catch (e) { b = '<p class="note">Projection unavailable.</p>'; } return card(x, b); }).join(''); bind();
+}
+async function nwRateNfl() { if (NW.R && Date.now() - NW.R.t < 10 * 6e4) return NW.R; const cur = await loadCurrent(); await glsEnsurePrev(cur.year); const games = await loadSeason(cur.year); return NW.R = { t: Date.now(), games, R: rateTeams(games.filter(g => g.stype !== 3)) }; }
+
+// ---------- daily recap, settings, alerts ----------
+function nwRecap() {
+  const D = NW.st.filter(s => Date.now() - s.p < 864e5 && s.kind !== 'move'); const sec = (L, t, f, n) => { const X = L.filter(s => !used.has(s.id) && f(s)).sort((a, b) => b.score - a.score).slice(0, n); X.forEach(s => used.add(s.id)); return X.length ? `<h3>${t}</h3>${X.map(nwRow).join('')}` : ''; }; const used = new Set();
+  $('sheetIn').innerHTML = `<h1 style="margin-top:4px">Daily recap</h1><p class="note">The last 24 hours, ${esc(nwExact(Date.now()))}. Ranked by event type, outlets covering it and age.</p>${[['nfl', 'NFL'], ['cfb', 'College football']].map(([lg, l]) => { const L = D.filter(s => s.lg === lg); const h = sec(L, 'Top stories', s => s.kind === 'news', 4) + sec(L, 'Injuries', s => s.cats.includes('injury') && s.kind === 'news', 4) + sec(L, 'Moves and coaching', s => (s.cats.includes('moves') || s.cats.includes('coach') || s.cats.includes('portal')) && s.kind === 'news', 4) + sec(L, 'Results and playoff picture', s => s.kind === 'recap' || s.cats.includes('rank'), 4); return `<h2>${l}</h2>${h || '<p class="mut">No stories in the last 24 hours.</p>'}`; }).join('')}`; showSheet('Daily recap');
+}
+function nwSettings() {
+  const F = nwFavs(); const tg = (k, l, d) => `<label class="nwtg"><span><b>${l}</b><span class="note">${d}</span></span><input type="checkbox" data-nwk="${k}" ${NW_SET[k] ? 'checked' : ''}></label>`; const fc = [...F].map(k => nwTeamByKey(k)).filter(Boolean);
+  $('sheetIn').innerHTML = `<h2 style="margin-top:4px">My teams</h2><div class="row">${fc.map(t => `<button class="chip" data-nwrf="${esc(t.key)}" aria-label="Remove ${esc(t.name)}">${nwLogo(t, 18)}${esc(t.short)} ✕</button>`).join('') || '<span class="note">None yet.</span>'}</div><div class="plbar" style="margin-top:8px"><select id="nwAN" aria-label="Add NFL team"><option value="">Add NFL team</option>${TEAMS.filter(t => !F.has('nfl:' + t.abbr)).map(t => `<option value="${esc(t.abbr)}">${esc(t.name)}</option>`).join('')}</select><select id="nwAC" aria-label="Add college team"><option value="">Add college team</option>${CFB.teams.filter(t => !F.has('cfb:' + t.id)).slice().sort((a, b) => a.short.localeCompare(b.short)).map(t => `<option value="${esc(t.id)}">${esc(t.short)}</option>`).join('')}</select></div>
+   <h2>Alerts while the app is open</h2>${tg('brk', 'Breaking news', 'Both leagues')}${tg('fav', 'My teams', 'New reporting about your teams')}${tg('inj', 'My teams’ injuries', 'Injury and availability stories')}<h2>Feed</h2>${tg('quiet', 'Hide analysis and fantasy', 'News, previews and results only')}<div class="row" style="margin-top:8px"><button class="sm" id="nwAllR">Mark all as read</button></div>
+   <h2>Sources</h2>${NEWS_FEEDS.map(f => { const v = NW.src[f.id]; const st = v?.err ? `<span class="warn">Couldn’t refresh${v.ok ? ', last good ' + nwAgo(v.ok) : ''}</span>` : v?.ok ? `Refreshed ${nwAgo(v.ok)}` : 'Needs the current worker code'; return `<div class="game"><div><b>${esc(f.name)}</b> <span class="note">${f.lg === 'nfl' ? 'NFL' : 'College'}</span></div><span class="note">${st}</span></div>`; }).join('')}<p class="note">${NW.mode === 'worker' ? `AI summaries are ${NW.aiOn ? 'on' : 'off: add a Workers AI binding named AI to your worker'}.` : ''}</p>`; showSheet('News settings');
+  const rd = () => { if (nwOn()) nwDraw(); }; $('sheetIn').querySelectorAll('[data-nwk]').forEach(b => b.onchange = () => { NW_SET[b.dataset.nwk] = b.checked; LS.set('nw:set', NW_SET); rd(); });
+  $('sheetIn').querySelectorAll('[data-nwrf]').forEach(b => b.onclick = () => { const [lg, v] = b.dataset.nwrf.split(':'); if (lg === 'nfl') { FAV.teams = FAV.teams.filter(x => x !== v); saveFav(); if (FAN.team === v) fanSetTeam(''); } else { LS.set('cfb:fav', LS.get('cfb:fav', []).filter(x => x !== v)); if (LS.get('cfb:myteam', '') === v) LS.set('cfb:myteam', ''); } nwSettings(); rd(); });
+  $('nwAN').onchange = e => { if (!FAV.teams.includes(e.target.value)) FAV.teams.push(e.target.value); saveFav(); nwSettings(); rd(); }; $('nwAC').onchange = e => { LS.set('cfb:fav', [...new Set([...LS.get('cfb:fav', []), e.target.value])]); nwSettings(); rd(); };
+  $('nwAllR').onclick = () => { NW.st.forEach(s => nwRead.add(s.id)); LS.set('nw:read', [...nwRead].slice(-500)); nwBadge(); rd(); toast('All stories marked as read'); };
+}
+function nwAlert(fresh) { const F = nwFavs(); const s = fresh.filter(s => Date.now() - s.p < 2 * 36e5 && s.kind === 'news').filter(s => (NW_SET.brk && s.brk) || (nwIsFav(s, F) && ((NW_SET.inj && s.cats.includes('injury')) || (NW_SET.fav && s.imp >= 50)))).sort((a, b) => b.imp - a.imp)[0]; if (!s || document.hidden) return; let b = $('nwAl'); if (!b) { b = document.createElement('div'); b.id = 'nwAl'; document.body.append(b); }
+  b.innerHTML = `<div data-nwo="${esc(s.id)}" role="alert"><span class="${s.brk ? 'nwbk' : 'nws'}">${s.brk ? 'Breaking' : 'My teams'}</span><b>${esc(s.t)}</b><span class="note">${esc(nwSrcName(s.src))}</span></div><button aria-label="Dismiss">✕</button>`; b.className = 'on'; const off = () => { b.className = ''; }; b.querySelector('button').onclick = off; clearTimeout(NW.alT); NW.alT = setTimeout(off, 9000); }
+function nwBadge() { const a = document.querySelector('#tabs a[href$="news"]'); if (!a) return; const n = NW.st.filter(s => s.brk && Date.now() - s.p < NW_BRK_MS && !nwRead.has(s.id)).length; a.dataset.n = n ? n : ''; if (n) a.setAttribute('aria-label', `News, ${n} unread breaking`); else a.removeAttribute('aria-label'); }
+
+// ---------- wiring into the rest of the app ----------
+ICON.news = '<path d="M4 5h13v14H6a2 2 0 0 1-2-2zM17 9h3v8a2 2 0 0 1-2 2h-1" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M7.5 9h6M7.5 12.5h6M7.5 16h4" stroke="currentColor" stroke-width="1.8"/>';
+LG_TABS.splice(1, 0, ['news', 'News', 'news']); ['nfl', 'cfb'].forEach(lg => LG_ROUTES[lg].splice(1, 0, ['news', 'News', 'news'])); VIEWS.news = m => nwView(m, 'nfl'); CVIEWS.news = m => nwView(m, 'cfb');
+{ const _n = glNav; glNav = function () { _n.apply(this, arguments); nwBadge(); }; }
+document.addEventListener('click', e => { const sv = e.target.closest('[data-nws]'); if (sv) { e.stopPropagation(); nwToggleSave(sv.dataset.nws); return; } const pl = e.target.closest('[data-nwpl]'); if (pl) { playerSheet(pl.dataset.nwpl); return; } const o = e.target.closest('[data-nwo]'); if (o) { if ($('nwAl')) $('nwAl').className = ''; nwOpen(o.dataset.nwo); } });
+document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('[data-nwo]')) { e.preventDefault(); nwOpen(e.target.dataset.nwo); } });
+// home screens: three top stories; prediction cards: a flag when a verified availability story touches either team
+function nwHome(lg, m) { if (m.querySelector('.nwhome') || !m.querySelector('h2')) return; const F = nwFavs(); const L = NW.st.filter(s => s.lg === lg && ['news', 'recap'].includes(s.kind) && Date.now() - s.p < 36 * 36e5).map(s => [s, s.score * (nwIsFav(s, F) ? 1.6 : 1)]).sort((a, b) => b[1] - a[1]).slice(0, 3).map(x => x[0]); if (!L.length) return; const d = document.createElement('section'); d.className = 'nwhome'; d.innerHTML = `<div class="nwsh"><h2>Top stories</h2><a href="${lgHash(lg, 'news')}">All news</a></div><div class="card" style="padding:4px 14px">${L.map(s => `<div class="nwr" data-nwo="${esc(s.id)}" tabindex="0" role="button"><div><b>${esc(s.t)}</b><div class="nwm">${s.brk ? '<span class="nwbk">Breaking</span>' : ''}${nwMeta(s)}</div></div>${nwThumb(s, 'nwth sm', 160)}</div>`).join('')}</div>`; const h = m.querySelector(':scope > h2'); h ? h.before(d) : m.append(d); }
+{ const wrap = (V, lg) => { const f = V.home; V.home = async m => { const n = LG_ROUTE_N; const r = f(m); let k = 0; const iv = setInterval(() => { if (n !== LG_ROUTE_N || ++k > 80) return clearInterval(iv); if (m.querySelector(':scope > h2') && NW.st.length && (k > 3)) { clearInterval(iv); nwHome(lg, m); } }, 150); return r; }; }; wrap(VIEWS, 'nfl'); wrap(CVIEWS, 'cfb'); }
+function nwFlag(lg, X) { const s = NW.st.filter(s => s.lg === lg && ['qb', 'out', 'season', 'susp', 'start', 'trade'].includes(s.evt) && !['spec', 'analysis', 'projection'].includes(s.cert) && Date.now() - s.p < 5 * 864e5 && nwMain(s).filter(t => s.t.includes(t.short)).some(t => lg === 'nfl' ? t.abbr === X.abbr : (X.id ? t.id === String(X.id) : t.abbr === X.abbr))).sort((a, b) => b.imp - a.imp)[0]; return s ? `<div class="nwflag" data-nwo="${esc(s.id)}" role="button" tabindex="0"><b>${esc(X.abbr)} news</b> ${esc(s.t)}</div>` : ''; }
+{ const _c = uiPredCard; uiPredCard = function (o) { const h = _c(o); try { const f = [nwFlag(o.lg, o.A), nwFlag(o.lg, o.H)].filter((x, i, a) => x && a.findIndex(y => y.split('data-nwo="')[1]?.split('"')[0] === x.split('data-nwo="')[1]?.split('"')[0]) === i).join(''); return f ? h.replace('<details>', f + '<details>') : h; } catch (e) { return h; } }; }
+// team and player pages: latest stories, one tap away
+{ const _t = VIEWS.teams; VIEWS.teams = async m => { const r = _t(m); const b = $('tcmp'); if (b) { b.insertAdjacentHTML('afterend', '<button class="sm" id="tnews">News</button>'); $('tnews').onclick = () => { const a = $('tp').value; if (!a) return toast('Pick a team first'); NW.team = 'nfl:' + a; NW.cat = 'all'; if (NW.scope === 'cfb') NW.scope = 'all'; location.hash = 'news'; }; } return r; };
+  const _s = cfbTeamSheet; cfbTeamSheet = async function (id) { const r = await _s(id); const f = $('cfbFav'); if (f && !$('ctnews')) { f.insertAdjacentHTML('afterend', '<button class="sm" id="ctnews">News</button>'); $('ctnews').onclick = () => { NW.team = 'cfb:' + id; NW.cat = 'all'; if (NW.scope === 'nfl') NW.scope = 'all'; closeSheet(); location.hash = 'cfb-news'; if (nwOn()) route(); }; } return r; };
+  const _p = plProfile; plProfile = async function (lg, pid, hint) { const r = await _p(lg, pid, hint); try { const L = NW.st.filter(s => s.lg === lg && ((s.ath || []).slice(0, 10).some(a => a.id === String(pid)) || (hint?.name && s.t.includes(hint.name)))).slice(0, 4); if (L.length && !$('plNews') && $('sheet').classList.contains('on') && $('plLog')) $('plLog').insertAdjacentHTML('beforebegin', `<div id="plNews"><h2>Latest news</h2>${L.map(nwRow).join('')}</div>`); } catch (e) {} return r; };
+  const _u = uxSearch; uxSearch = async function () { const r = _u(); const g = $('gsr'); if (g) { g.insertAdjacentHTML('afterend', '<button class="sm" id="gsNews" style="width:100%">Search news for this</button>'); $('gsNews').onclick = () => { NW.q = $('gsq').value.trim(); NW.team = ''; NW.cat = 'all'; closeSheet(); const h = lgHash(LEAGUE.cur, 'news'); if (location.hash === h) route(); else location.hash = h.slice(1); }; } return r; }; $('srchBtn').onclick = uxSearch; }
+// background refresh: every minute on the News screen, every 5 minutes elsewhere, and right away when the app comes back to the front
+setInterval(() => { document.querySelectorAll('[data-nwt]').forEach(e => { e.textContent = nwAgo(+e.dataset.nwt); }); if (nwOn() && $('nwSt') && !NW.busy) { const st = nwStatus(); $('nwSt').innerHTML = `<i class="${st[0]}"></i><span>${esc(st[1])}</span>`; } if (document.hidden) return; if (Date.now() - Math.max(NW.t, NW.try || 0) > (nwOn() ? 55000 : 3e5)) { NW.try = Date.now(); nwOn() ? nwRefresh(true) : nwLoad().catch(() => {}); } }, 20000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - NW.t > 6e4) nwOn() ? nwRefresh(true) : nwLoad().catch(() => {}); }); window.addEventListener('online', () => { nwOn() ? nwRefresh(true) : nwLoad().catch(() => {}); });
+{ const _rf = refreshLive; refreshLive = function () { if (nwOn()) return nwRefresh(); return _rf.apply(this, arguments); }; }
+if (NW.raw.length) setTimeout(() => { if (!NW.st.length) Promise.all([loadTeams().catch(() => {}), cfbTeams().catch(() => {})]).then(() => { if (!NW.st.length) nwBuild(); nwBadge(); }); }, 0); setTimeout(() => { if (!NW.busy && Date.now() - NW.t > 6e4) nwLoad().catch(() => {}); }, 2500);
+(function () { const s = document.createElement('style'); s.textContent = `
+nav.tab{grid-template-columns:repeat(7,1fr)}nav.tab a{font-size:9.5px;letter-spacing:-.01em;position:relative}
+nav.tab a[data-n]:not([data-n=""])::after{content:attr(data-n);position:absolute;top:5px;left:calc(50% + 6px);min-width:15px;height:15px;padding:0 4px;border-radius:8px;background:var(--bad);color:#fff;font:700 10px/15px system-ui;text-align:center}
+.nwhead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:-2px 0 6px}.nwst{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--mut);line-height:1.35}.nwst i{flex:none;width:8px;height:8px;border-radius:50%;background:var(--dim)}.nwst i.ok{background:var(--good)}.nwst i.warn{background:var(--warn)}.nwst i.bad{background:var(--bad)}.nwst.spin i{opacity:.4}
+.nwi{min-height:40px;min-width:40px;padding:0 9px;background:transparent;border:0;color:var(--mut);font-size:14px;display:inline-grid;place-items:center}#nwQ{width:100%;margin-bottom:8px}#nwQ[hidden]{display:none}
+.nwbar{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:8px;align-items:center}.nwbar .seg{margin:0}.nwbar .seg button{padding:4px 6px}.nwbar select{min-height:42px;font-size:14px;width:100%;text-overflow:ellipsis}
+.nwcats{position:sticky;top:calc(env(safe-area-inset-top) + 52px);z-index:14;display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;margin:8px -14px 10px;padding:4px 14px;background:var(--bg);border-bottom:1px solid var(--line)}.nwcats::-webkit-scrollbar{display:none}.nwcats button{flex:none;min-height:38px;padding:4px 11px;border:0;border-radius:9px;background:transparent;color:var(--mut);font-size:13.5px}.nwcats .on{background:var(--acc2);color:var(--acc)}.nwcats em{font-style:normal;background:var(--bad);color:#fff;border-radius:7px;font-size:10.5px;padding:1px 5px;margin-left:2px}
+.nwm{display:flex;flex-wrap:wrap;align-items:center;gap:3px 8px;font-size:12px;color:var(--mut);line-height:1.35}.nws{font-weight:700;color:var(--ink)}.nws i{font-style:normal;color:var(--mut);font-weight:600}.nwbk{background:#d92d2d;color:#fff;font-size:11px;font-weight:750;border-radius:5px;padding:1px 6px}
+.nwx{font-size:11px;font-weight:700;padding:1px 6px;border-radius:5px;background:var(--s3);color:var(--mut)}.nwx.ok{background:#2fd27f1f;color:var(--good)}.nwx.mid{background:#ffb0201f;color:var(--warn)}
+.nwbrk{background:var(--s1);border:1px solid #ff5c5c55;border-radius:14px;padding:10px 14px 4px;margin:0 0 12px}.nwbr{padding:9px 0;border-top:1px solid var(--line);cursor:pointer}.nwbh+.nwbr{border-top:0;padding-top:6px}.nwbr b{display:block;font-size:16px;line-height:1.3;margin-bottom:4px;text-wrap:pretty}
+.nwsh{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:16px 0 4px}.nwsh h2{margin:0}.nwsh a{font-size:13.5px;font-weight:650;cursor:pointer;padding:8px 0}.nwsh select{min-height:38px;font-size:13px;padding:4px 28px 4px 10px}
+.nwr{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line);cursor:pointer}.nwr:last-child{border-bottom:0}.nwr>div{flex:1}.nwr b{display:block;font-size:14.5px;line-height:1.32;font-weight:650;margin-bottom:3px;text-wrap:pretty}
+.nwc{display:flex;gap:12px;padding:12px 0;border-bottom:1px solid var(--line);cursor:pointer}.nwb{flex:1;display:flex;flex-direction:column}.nwc h3{font-size:16px;line-height:1.28;font-weight:700;letter-spacing:-.01em;color:var(--ink);text-transform:none;margin:4px 0 3px;text-wrap:pretty}.nwc p{margin:0;font-size:13.5px;line-height:1.4;color:var(--mut);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.nwc.rd h3,.nwr.rd b{color:var(--mut)}.nwf{display:flex;align-items:center;gap:10px;margin-top:2px;min-height:32px}.nwsp{flex:1}.nwtm{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:700;color:var(--mut)}.nwtm img{object-fit:contain}.nwtm.fav{color:var(--acc)}.nwtm.fav::before{content:"★";font-size:10px}
+.nwsv{min-height:36px;min-width:40px;padding:0;margin:0 -8px -4px 0;background:transparent;border:0;color:var(--dim);display:grid;place-items:center}.nwsv path{fill:none}.nwsv[aria-pressed=true]{color:var(--acc)}.nwsv[aria-pressed=true] path{fill:currentColor}
+.nwth,.nwhero,.nwhin{position:relative;overflow:hidden;display:block;background:var(--s2)}.nwth{flex:none;width:104px;height:72px;border-radius:10px;margin-top:20px}.nwth.sm{width:76px;height:52px;margin:0}.nwhero,.nwhin{width:100%;aspect-ratio:16/9;border-radius:12px}.nwph{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.nwtile{position:absolute;inset:0;display:grid;place-items:center;background:color-mix(in srgb,var(--tc,#39424a) 38%,var(--s2));color:var(--dim)}
+.nwc.lead{flex-direction:column;gap:10px;padding-top:0;margin-top:14px}.nwc.lead .nwhero{aspect-ratio:2/1}.nwcats+#nwFeed>.nwc.lead:first-child{margin-top:0}.nwc.lead h3{font-size:21px;line-height:1.2}.nwc.lead p{-webkit-line-clamp:3;font-size:14.5px}
+.nwsk .nwskr{display:grid;grid-template-columns:1fr 104px;gap:12px;padding:12px 0}.nwft{margin-top:16px}#nwPill{position:fixed;top:calc(env(safe-area-inset-top) + 108px);left:50%;transform:translateX(-50%);z-index:19;background:var(--acc);color:#04121c;border:0;border-radius:20px;min-height:38px;padding:4px 16px;font-size:14px;box-shadow:0 4px 16px #0007}
+#nwD h1{font-size:23px;line-height:1.2;margin:8px 0 6px;text-wrap:pretty}.nwcr{font-size:11px;color:var(--dim);margin-top:4px}.nwact{margin:12px 0}.nwgo{flex:1;display:grid;place-items:center;min-height:42px;border-radius:11px;background:var(--acc);color:#02101f;font-weight:700;font-size:14.5px}.nwact .sm{min-height:42px}
+.nwcf{font-size:13px;margin:8px 0;padding:8px 12px;border-radius:10px;background:var(--s2);color:var(--mut)}.nwcf.confirmed,.nwcf.official{background:#2fd27f17;color:var(--good)}.nwcf.spec,.nwcf.report{background:#ffb02017;color:var(--warn)}.nwsum h4{margin:14px 0 4px;font-size:16px}.nwsum p{margin:0 0 6px;font-size:15.5px;line-height:1.5}.nwsum p.note{font-size:12.5px}.nwsum ul,.nwfx{margin:6px 0;padding-left:18px;font-size:14.5px}.nwsum li,.nwfx li{margin:5px 0}.nwsum summary{font-size:13.5px;color:var(--acc);font-weight:650;cursor:pointer;min-height:32px}
+.nwpx{border-bottom:1px solid var(--line);padding:4px 0}.nwpx:last-of-type{border-bottom:0}.nwp{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 0;cursor:pointer}.nwuse{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px;color:var(--mut);background:var(--s2);border-radius:10px;padding:6px 6px 6px 12px;margin-bottom:8px}.nwuse button{flex:none}.nwuse.on{color:var(--good)}.nwn{margin:-2px 0 8px}
+.nwpr{display:grid;grid-template-columns:auto 1fr auto;gap:10px;font-size:14px;padding:6px 0;border-bottom:1px solid var(--line)}.nwpr span:first-child{color:var(--mut)}.nwpr span:nth-child(2){text-align:center}.nwg{background:var(--s2)}.nwal{display:block;padding:10px 0;border-bottom:1px solid var(--line);color:var(--ink)}.nwal b{display:block;font-size:14.5px;line-height:1.35}
+.nwtg{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}.nwtg b,.nwtg .note{display:block}.nwtg input{width:24px;height:24px;min-height:0;flex:none}.nwflag{font-size:13px;line-height:1.35;color:var(--mut);background:#ffb02014;border-radius:9px;padding:7px 10px;margin:8px 0;cursor:pointer}.nwflag b{color:var(--warn)}
+#nwAl{position:fixed;z-index:60;left:10px;right:10px;top:calc(env(safe-area-inset-top) + 8px);max-width:560px;margin:0 auto;display:none;background:var(--s2);border:1px solid var(--line2);border-radius:14px;padding:12px 6px 12px 14px;box-shadow:0 8px 30px #000a;gap:6px}#nwAl.on{display:flex}#nwAl>div{flex:1;cursor:pointer}#nwAl b{display:block;margin:5px 0 2px;font-size:15px;line-height:1.3}#nwAl button{background:transparent;border:0;min-width:44px}
+@media(max-width:350px){nav.tab a{font-size:8.6px}.nwbar .seg button{font-size:12.5px;padding:4px 2px}}body:not(.light) .nwtg input{color-scheme:dark}body.light .nwcats{background:var(--bg)}@media(min-width:760px){.nwcats{margin:8px -22px 10px;padding:4px 22px}.nwbar{grid-template-columns:320px 260px}.nwl{display:grid;grid-template-columns:1fr 1fr;column-gap:28px}.nwc.lead{flex-direction:row;gap:20px;align-items:center}.nwc.lead .nwhero{width:52%}.nwc.lead h3{font-size:24px}#nwD{max-width:720px;margin:0 auto}}`; document.head.appendChild(s); })();
 </script>
 </body>
 </html>
