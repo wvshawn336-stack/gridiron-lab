@@ -352,7 +352,7 @@ function GLsimulate(cfg, n, seed, progress) {
 <script>
 // ================= GRIDIRON LAB — CORE (data, models) =================
 'use strict';
-const VERSION = "4.6.0 (2026-12-20)";
+const VERSION = "4.7.0 (2026-12-21)";
 const SITE = 'https://site.api.espn.com/apis/site/v2/sports/football/nfl';
 const STAND = 'https://site.api.espn.com/apis/v2/sports/football/nfl/standings';
 const WEB = 'https://site.web.api.espn.com/apis/common/v3/sports/football/nfl';
@@ -397,7 +397,7 @@ const LS = {
   evict() { try { const ks = []; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith('gl:c:')) ks.push([k, (JSON.parse(localStorage.getItem(k)) || {}).t || 0]); } ks.sort((a, b) => a[1] - b[1]).slice(0, Math.ceil(ks.length / 2)).forEach(k => localStorage.removeItem(k[0])); } catch (e) {} },
   size() { let n = 0; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith('gl:')) n += (localStorage.getItem(k) || '').length; } } catch (e) {} return n; }
 };
-const DEFAULT_RELAY = 'https://gridiron-relay.wvshawn336.workers.dev/?url=';
+const DEFAULT_RELAY = 'https://gridiron-api.wvshawn336.workers.dev/?url=';
 const CFG = Object.assign({ proxy: '', sims: 10000, seed: 20261216, backSeasons: 3 }, LS.get('cfg', {}));
 if (!CFG.proxy) CFG.proxy = DEFAULT_RELAY;
 const saveCfg = () => LS.set('cfg', CFG);
@@ -1802,7 +1802,7 @@ VIEWS.data = async m => {
   const NVOK = { 'EPA, success rate, CPOE, points/drive, field position': ['full', 'nflverse play-by-play'], 'Coordinator play-calling tendencies, personnel/formations': ['partial', 'Team tendencies (PROE, play action, RPO, motion, screens) via FTN; personnel not published'], 'Referee crew tendencies': ['full', 'nflverse officials + penalties, 2 seasons'], 'Player streaks & milestones, QB records vs opponent/coach': ['partial', 'Streaks from weekly logs; records vs opponent/coach not built'], 'Snap counts, workload & fatigue, chemistry (QB→WR completion rates)': ['partial', 'Snap counts & role changes; QB→WR chemistry not built'], 'Coverage/scheme splits, routes, separation, pressure, OL/DL win rates, CB-WR assignments': ['partial', 'Blitz/pressure splits & NGS separation available; coverage shells, OL/DL win rates, assignments not public'] };
   const rid = location.hash.match(/^#data-r(\d+)/); if (rid) setTimeout(() => openReport(rid[1]), 50);
   m.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Live connection test</h2><button class="pri" id="probe">Test all sources</button></div><div id="probeOut"></div></div>
-  <div class="card"><h2 style="margin-top:0">Sources</h2>${Object.entries(SOURCES).map(([k, s]) => { const st = SRC[k] || {}; return `<details><summary style="padding:8px 0;cursor:pointer"><span class="dot" style="background:${st.ok === false ? 'var(--bad)' : st.ok ? 'var(--good)' : 'var(--mut)'}"></span> <b>${esc(s.name)}</b></summary><div class="scroll"><table class="stack"><tbody><tr><td>Provides</td><td>${esc(s.provides)}</td></tr><tr><td>Accessible now</td><td>${st.ok === false ? '<span class="bad">No — ' + esc(st.err) + ' (' + fmtTime(st.tf) + ')</span>' : st.ok ? '<span class="good">Yes</span> · last success ' + fmtTime(st.t) + (st.ms ? ` · ${st.ms} ms` : '') : 'Not tested yet'}</td></tr><tr><td>Auto-updates</td><td>${esc(s.auto)}</td></tr><tr><td>Frequency</td><td>${esc(s.freq)}</td></tr><tr><td>Historical</td><td>${esc(s.hist)}</td></tr><tr><td>Limitations</td><td>${esc(s.limits)}</td></tr><tr><td>Key/subscription</td><td>${esc(s.key)}</td></tr></tbody></table></div></details>`; }).join('')}
+  <div class="card"><h2 style="margin-top:0">Sources</h2>${Object.entries(SOURCES).map(([k, s]) => { const st = SRC[k] || {}; return `<details><summary style="padding:8px 0;cursor:pointer"><span class="dot" style="background:${st.ok === false ? 'var(--bad)' : st.ok ? 'var(--good)' : 'var(--mut)'}"></span> <b>${esc(s.name)}</b></summary><div class="scroll"><table class="kv"><tbody><tr><td>Provides</td><td>${esc(s.provides)}</td></tr><tr><td>Accessible now</td><td>${st.ok === false ? '<span class="bad">No — ' + esc(st.err) + ' (' + fmtTime(st.tf) + ')</span>' : st.ok ? '<span class="good">Yes</span> · last success ' + fmtTime(st.t) + (st.ms ? ` · ${st.ms} ms` : '') : 'Not tested yet'}</td></tr><tr><td>Auto-updates</td><td>${esc(s.auto)}</td></tr><tr><td>Frequency</td><td>${esc(s.freq)}</td></tr><tr><td>Historical</td><td>${esc(s.hist)}</td></tr><tr><td>Limitations</td><td>${esc(s.limits)}</td></tr><tr><td>Key/subscription</td><td>${esc(s.key)}</td></tr></tbody></table></div></details>`; }).join('')}
    <h3>Investigated, not connected</h3><p class="note"><b>nflverse / nflfastR</b> (play-by-play, EPA, participation): free and excellent, but files are tens of MB per season — needs a small backend to pre-aggregate. <b>NFL Next Gen Stats</b>: no public API. <b>Pro Football Reference</b>: no API; scraping is against its terms. <b>Official NFL injury reports</b>: published as PDFs; ESPN’s feed mirrors the designations. <b>PFF / SIS</b>: paid.</p></div>
   <div class="card"><h2 style="margin-top:0">Advanced data job (nflverse)</h2>${NV.meta ? `<p class="good">Working — ${esc(nvAgo())}.</p><div class="scroll"><table><tbody>${Object.entries(NV.meta.sources).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="${v.ok ? 'good' : 'bad'}">${v.ok ? 'OK' : 'Not available'}</td><td class="note" style="white-space:normal">${esc(v.note || (v.plays ? v.plays + ' plays, ' + v.games + ' games' : v.rows ? v.rows + ' rows' : v.refs ? v.refs + ' referees' : ''))}</td></tr>`).join('')}</tbody></table></div>` : `<p class="warn">Not set up yet (or hasn’t run). The app looks for files in a <b>data</b> folder next to it, built by a daily GitHub Action. Ask Claude for the setup steps.</p>`}</div>
   <div class="card"><h2 style="margin-top:0">Data quality by feature</h2><div class="scroll"><table class="stack"><thead><tr><th>Feature</th><th>Status</th><th>Note</th></tr></thead><tbody>${QUALITY.map(([f, s, n]) => (NV.meta && NVOK[f]) ? [f, ...NVOK[f]] : [f, s, n]).map(([f, s, n]) => `<tr><td>${esc(f)}</td><td>${s === 'full' ? '<span class="good">Complete</span>' : s === 'partial' ? '<span class="warn">Partial</span>' : s === 'est' ? '<span style="color:var(--est)">Estimated</span>' : '<span class="bad">Unavailable</span>'}</td><td class="note">${esc(n || '')}</td></tr>`).join('')}</tbody></table></div>
@@ -4189,7 +4189,7 @@ function gcTeamBadge(lg, t, rk) { return lg === 'cfb' ? cfbLogo(t) + cfbRk(rk) :
 function gcHeadFromG(lg, g) { // instant header from the scoreboard row while the summary loads
   return `<div class="gchead" style="${gcGrad(lg === 'cfb' ? g.a : TM[g.away], lg === 'cfb' ? g.h : TM[g.home])}"><div class="gcin"><div class="gcsc"><div>${lg === 'cfb' ? cfbLogo(g.a) : logo(g.away)}<b>${esc(lg === 'cfb' ? g.a.short : g.away)}</b></div><div class="gcmid">${g.state === 'pre' ? '' : `<b>${esc(g.as ?? '')} – ${esc(g.hs ?? '')}</b>`}</div><div style="text-align:right"><b>${esc(lg === 'cfb' ? g.h.short : g.home)}</b>${lg === 'cfb' ? cfbLogo(g.h) : logo(g.home)}</div></div><div class="note" style="color:#ffffffcc;text-align:center">${esc(g.detail || '')}</div></div></div>`;
 }
-const gcGrad = (A, H) => `background:linear-gradient(115deg, ${hex(A?.color)} 0%, ${hex(A?.color)}cc 45%, ${hex(H?.color)}cc 55%, ${hex(H?.color)} 100%)`;
+const gcGrad = (A, H) => `background:linear-gradient(90deg, ${hex(A?.color)}aa 0%, #141a21 38%, #141a21 62%, ${hex(H?.color)}aa 100%)`;
 function gcHead(M) {
   const live = M.state === 'in', fin = M.done, pre = M.state === 'pre'; const hw = fin && M.h.score > M.a.score, aw = fin && M.a.score > M.h.score;
   const status = live ? `<span class="dot" style="background:#ff3b30;margin-right:5px"></span><b>${esc(qName(M.period))} ${esc(M.clock)}</b>` : fin ? `<b>${esc(M.detail || 'Final')}</b>` : esc(M.date ? new Date(M.date).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : M.detail);
@@ -4835,13 +4835,13 @@ async function pxGameSheet(lg, W, g) {
 }
 async function pxBanners(lg, W, soon, dirty) {
   const el = $('pxBan'); if (!el) return; const out = [];
-  if (soon.length && PX.tok) out.push(`<div class="na" style="border-color:var(--warn)">⏰ <b>${soon.length} game${soon.length === 1 ? '' : 's'}</b> lock${soon.length === 1 ? 's' : ''} within 3 hours and you haven’t picked ${soon.length === 1 ? 'it' : 'them'}.</div>`);
-  if (dirty && PX.tok) out.push(`<div class="na" style="border-color:var(--warn)">You have unsent changes — tap <b>Submit picks</b> at the bottom.</div>`);
+  if (soon.length && PX.tok) out.push(`<div class="infobox warn">⏰ <b>${soon.length} game${soon.length === 1 ? '' : 's'}</b> lock${soon.length === 1 ? 's' : ''} within 3 hours and you haven’t picked ${soon.length === 1 ? 'it' : 'them'}.</div>`);
+  if (dirty && PX.tok) out.push(`<div class="infobox warn">You have unsent changes — tap <b>Submit picks</b> at the bottom.</div>`);
   el.innerHTML = out.join('');
   if (!PX.tok) return;
   try { const [inv, rc] = await Promise.all([pxApi('/invites').catch(() => ({ invites: [] })), pxApi(`/recaps?league=${lg}&season=${W.season}`).catch(() => null)]); if (!el.isConnected) return;
-    inv.invites.forEach(i => out.push(`<div class="na">📨 <b>${esc(i.from)}</b> invited you to <b>${esc(i.name)}</b> <button class="sm pri" data-ij="${esc(i.code)}">Join</button> <button class="sm" data-ix="${esc(i.code)}">Dismiss</button></div>`));
-    const last = rc?.ready?.[0]; if (last && LS.get('px:seenRecap:' + lg, 0) < W.season * 1000 + last) out.push(`<div class="na">📊 Results are final for <b>${esc((rc.weeks.find(w => w.wk === last) || {}).label || 'Week ' + last % 100)}</b>. <a href="${pxH(lg, 'precap', W.season, last)}">See the weekly recap</a></div>`);
+    inv.invites.forEach(i => out.push(`<div class="infobox">📨 <b>${esc(i.from)}</b> invited you to <b>${esc(i.name)}</b> <button class="sm pri" data-ij="${esc(i.code)}">Join</button> <button class="sm" data-ix="${esc(i.code)}">Dismiss</button></div>`));
+    const last = rc?.ready?.[0]; if (last && LS.get('px:seenRecap:' + lg, 0) < W.season * 1000 + last) out.push(`<div class="infobox">📊 Results are final for <b>${esc((rc.weeks.find(w => w.wk === last) || {}).label || 'Week ' + last % 100)}</b>. <a href="${pxH(lg, 'precap', W.season, last)}">See the weekly recap</a></div>`);
     el.innerHTML = out.join('');
     el.querySelectorAll('[data-ij]').forEach(b => b.onclick = async () => { try { await pxApi('/league/join', { method: 'POST', body: { code: b.dataset.ij } }); toast('Joined!'); location.hash = pxH(lg, 'pleagues', b.dataset.ij); } catch (e) { toast(e.message); } });
     el.querySelectorAll('[data-ix]').forEach(b => b.onclick = async () => { await pxApi('/invites?code=' + b.dataset.ix, { method: 'DELETE' }).catch(() => {}); b.closest('.na').remove(); });
@@ -5091,7 +5091,7 @@ async function pxLeagues(lg, m) {
   if (a[0] === 'join' && a[1]) { if (!await pxGate(m, lg, true)) return; try { await pxApi('/league/join', { method: 'POST', body: { code: a[1] } }); toast('You’re in!'); } catch (e) { toast(e.message, 4000); } location.replace(pxH(lg, 'pleagues', a[1].toUpperCase())); return; }
   if (!await pxGate(m, lg, true)) return; if (a[0]) return pxLeague(lg, m, a[0].toUpperCase());
   try { const [mine, inv] = await Promise.all([pxApi('/leagues'), pxApi('/invites').catch(() => ({ invites: [] }))]); if (n !== LG_ROUTE_N) return;
-    m.innerHTML = `${pxHead(lg)}${inv.invites.map(i => `<div class="na">📨 <b>${esc(i.from)}</b> invited you to <b>${esc(i.name)}</b> <button class="sm pri" data-ij="${esc(i.code)}">Join</button></div>`).join('')}
+    m.innerHTML = `${pxHead(lg)}${inv.invites.map(i => `<div class="infobox">📨 <b>${esc(i.from)}</b> invited you to <b>${esc(i.name)}</b> <button class="sm pri" data-ij="${esc(i.code)}">Join</button></div>`).join('')}
      <h2>Your leagues</h2>${mine.leagues.map(L => `<a class="card pxlc" href="${pxH(lg, 'pleagues', L.code)}"><span class="pxll" style="background:${esc(L.color || '#e0a526')}">${esc(L.logo || '🏆')}</span><span style="flex:1;min-width:0"><b>${esc(L.name)}</b><div class="note">${L.kind === 'both' ? 'NFL + college' : L.kind === 'cfb' ? 'College' : 'NFL'} · ${L.members} member${L.members === 1 ? '' : 's'}${L.owner ? ' · you own it' : ''}${L.public ? ' · public' : ''}</div></span><span class="note">›</span></a>`).join('') || '<div class="card"><p class="note">You’re not in any leagues yet. Create one for your friends or join with an invite code.</p></div>'}
      <div class="card"><h3 style="margin-top:0">Join with a code</h3><div class="row"><input id="plCode" maxlength="6" placeholder="6-character code" style="flex:1;text-transform:uppercase" autocapitalize="characters"><button class="pri sm" id="plJoin">Join</button></div></div>
      <details class="card"><summary><b>Create a league</b></summary><label class="note">Name</label><input id="plN" maxlength="40" style="width:100%" placeholder="e.g. Sunday Crew">
@@ -5123,7 +5123,7 @@ async function pxLeague(lg, m, code) {
   if (R.preview) { m.innerHTML = `${pxHead(lg)}<div class="card pxlh" style="--lc:${esc(L.color || '#e0a526')}"><span class="pxll">${esc(L.logo || '🏆')}</span><div><h2 style="margin:0">${esc(L.name)}</h2><div class="note">${esc(L.descr || '')}</div><div class="note">${L.memberCount} members · run by ${esc(L.owner || '—')}</div></div></div><button class="pri" id="plJ" style="width:100%">Join this public league</button>`; $('plJ').onclick = async () => { try { await pxApi('/league/join', { method: 'POST', body: { code: L.code } }); pxLeague(lg, m, code); } catch (e) { toast(e.message); } }; return; }
   const tab = LS.get('px:ltab', 'stand');
   m.innerHTML = `${pxHead(lg)}<a class="note" href="${pxH(lg, 'pleagues')}">‹ All leagues</a><div class="card pxlh" style="--lc:${esc(L.color || '#e0a526')}"><span class="pxll">${esc(L.logo || '🏆')}</span><div style="flex:1;min-width:0"><h2 style="margin:0">${esc(L.name)}</h2><div class="note">${esc(L.descr || '')}</div><div class="note">${L.kind === 'both' ? 'NFL + college' : L.kind === 'cfb' ? 'College' : 'NFL'} · ${L.memberCount} member${L.memberCount === 1 ? '' : 's'} · owner ${esc(L.owner || '—')} · ${L.scoring.pts} pt/correct${L.scoring.upset_bonus ? ` · +${L.scoring.upset_bonus} underdog` : ''}${L.scoring.perfect_bonus ? ` · +${L.scoring.perfect_bonus} perfect week` : ''}</div></div></div>
-   ${R.announcement ? `<div class="na">📣 <b>${esc(R.announcement.username || 'Owner')}:</b> ${esc(R.announcement.body)} <span class="note">${ago(R.announcement.created)}</span></div>` : ''}
+   ${R.announcement ? `<div class="infobox">📣 <b>${esc(R.announcement.username || 'Owner')}:</b> ${esc(R.announcement.body)} <span class="note">${ago(R.announcement.created)}</span></div>` : ''}
    <div class="row"><button class="sm" id="plInv">Share invite link</button><span class="note">Code <b style="color:var(--ink);letter-spacing:1px">${esc(L.code)}</b></span></div>
    <div class="scroll" style="display:flex;gap:6px;margin:8px 0">${[['stand', 'Standings'], ['week', 'This week'], ['chat', 'Chat'], ['mem', 'Members'], ['hist', 'Champions'], ...(L.isOwner ? [['set', 'Settings']] : [])].map(([k, l]) => `<button class="chip ${tab === k ? 'on' : ''}" style="flex:none" data-lt="${k}">${l}</button>`).join('')}</div><div id="plO"></div>`;
   pxBindHead(lg); m.querySelectorAll('[data-lt]').forEach(b => b.onclick = () => { LS.set('px:ltab', b.dataset.lt); pxLeague(lg, m, code); });
@@ -5201,6 +5201,168 @@ async function pxLeague(lg, m, code) {
   // re-route if the app booted straight into a Pick'em screen before this module loaded
   // (the app's first route runs on DOMContentLoaded, after this module is installed)
 })();
+
+// ================= DESIGN PASS 4.7 — one scoreboard card, one prediction card, calmer layouts (both leagues) =================
+// Overrides the two scoreboard renderers (NFL scoreCard / college cfbCard) with one shared design, adds weekly NFL predictions,
+// a shared prediction card, a personal "For you" strip, and folds advanced sections so first screens stay focused.
+(function uiCss() {
+  const css = `
+  .sb{display:block;background:var(--s1);border:1px solid var(--line);border-radius:16px;padding:10px 12px 8px;margin:8px 0;color:var(--ink);text-decoration:none;transition:background .15s,border-color .15s}
+  .sb:active{background:var(--s2)}.sb.live{border-color:#ff5c5c55}.sb .note{color:var(--mut)}
+  .sbt{font-size:12px;font-weight:700;color:var(--warn);margin-bottom:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .sbr{display:grid;grid-template-columns:4px 24px minmax(0,1fr) auto;align-items:center;gap:8px;min-height:30px}
+  .sbc{width:4px;height:22px;border-radius:2px;box-shadow:0 0 0 1px #ffffff26}.sbr .logo{width:24px;height:24px;margin:0}
+  .sbn{font-weight:750;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.sbn small{font-weight:500;color:var(--mut);font-size:12px;margin-left:5px}
+  .sbs{font-size:21px;font-weight:800;min-width:30px;text-align:right}.sb .lose{opacity:.5}
+  .sbm{display:flex;justify-content:space-between;gap:10px;font-size:12.5px;color:var(--mut);margin-top:6px;padding-top:7px;border-top:1px solid var(--line)}
+  .sbm{flex-wrap:wrap}.sbm>span:last-child{text-align:right;margin-left:auto}.sbm b{color:var(--ink);font-weight:700}.sbm .lv{color:#ff6b61}
+  .sbx{font-size:12.5px;color:var(--mut);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .poss{display:inline-block;width:7px;height:7px;border-radius:50%;background:#c58b4a;margin-left:6px;vertical-align:middle}
+  @media (min-width:760px){.sbgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 10px}}
+  .pc{padding:12px 14px}.pch{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}.pcteams{font-weight:750;font-size:15.5px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pcteams .logo{width:20px;height:20px}
+  .pcwhen{font-size:12.5px;color:var(--mut);margin-top:2px}
+  .pcscore{display:grid;grid-template-columns:1fr auto 1fr;align-items:end;margin:12px 0 6px;text-align:center}.pcscore b{display:block;font-size:30px;line-height:1;font-weight:850}.pcscore span{font-size:12.5px;color:var(--mut)}
+  .pbar{display:flex;height:10px;border-radius:6px;overflow:hidden;background:var(--s3)}.pbar i{display:block;height:100%}
+  .pbl{display:flex;justify-content:space-between;font-size:12.5px;color:var(--mut);margin-top:4px}.pbl b{color:var(--ink)}
+  .pcb{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 2px}.pcb span{font-size:12px;font-weight:700;padding:3px 9px;border-radius:999px;background:var(--s2);color:var(--ink)}
+  .pcb .w{background:#ffb02022;color:var(--warn)}.pcb .g{background:#2fd27f1f;color:var(--good)}.pcb .b{background:var(--acc2);color:var(--acc)}
+  .pcf{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.pc details{margin-top:8px}.pc summary{font-size:13px;color:var(--acc);cursor:pointer;font-weight:650}
+  .pc table td,.pc table th{padding:5px 4px}
+  details.uifold>summary{font-size:16px}.uifold>.uifs .card{background:none;border:0;padding:0;margin:4px 0}.uifs{margin-top:6px}.uifs+.uifs{border-top:1px solid var(--line);padding-top:6px}.uifs>h3{font-size:14px;color:var(--ink);margin:8px 0 4px}
+  .infobox{border:1px solid var(--line2);background:var(--s1);border-radius:12px;padding:10px 12px;font-size:13.5px;margin:8px 0;color:var(--ink)}.infobox.warn{border-color:#ffb02066;background:#ffb02010}
+  .fy{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;margin:8px 0 4px}.fyc{display:flex;gap:10px;align-items:center;background:var(--s1);border:1px solid var(--line);border-radius:16px;padding:10px 12px;color:var(--ink);text-decoration:none;min-height:64px}
+  .fyc b{display:block;font-size:14.5px}.fyc .note{line-height:1.35}.fyc .go{margin-left:auto;color:var(--acc);font-weight:700;font-size:13px;white-space:nowrap}
+  table.kv td{white-space:normal;text-align:left;vertical-align:top}table.kv td:first-child{color:var(--mut);width:36%}
+  .uimore{width:100%;margin-top:6px}`;
+  const s = document.createElement('style'); s.textContent = css; document.head.appendChild(s);
+})();
+
+// ---------- one scoreboard card for both leagues ----------
+function uiSb(o) { // o: {id, attr:'data-g'|'data-cg', live, fin, pre, top, rows:[{logo, color, name, sub, score, win, poss}], left, right, extra}
+  const row = r => `<div class="sbr ${o.fin && !r.win ? 'lose' : ''}"><span class="sbc" style="background:${r.color}"></span><span>${r.logo || ''}</span><span class="sbn">${r.name}${r.poss ? '<span class="poss" title="Has the ball"></span>' : ''}${r.sub ? `<small>${r.sub}</small>` : ''}</span><span class="sbs">${o.pre ? '' : esc(r.score ?? '')}</span></div>`;
+  return `<a href="javascript:void 0" ${o.attr}="${esc(o.id)}" class="sb ${o.live ? 'live' : ''}">${o.top ? `<div class="sbt">${o.top}</div>` : ''}${o.rows.map(row).join('')}<div class="sbm"><span>${o.left}</span><span>${o.right || ''}</span></div>${o.extra ? `<div class="sbx">${o.extra}</div>` : ''}</a>`;
+}
+const uiWhen = d => new Date(d).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const uiLiveTxt = g => `<b class="lv">● ${esc(qName(g.period))} ${esc(g.clock || '')}</b>${g.dd ? ` · ${esc(g.dd)}` : ''}${g.rz ? ' · <b class="warn">Red zone</b>' : ''}`;
+scoreCard = function (g) {
+  const H = TM[g.home] || {}, A = TM[g.away] || {}; const live = g.state === 'in', fin = g.done, pre = !live && !fin;
+  const poss = live && g.poss ? (g.poss === H.id ? 'h' : g.poss === A.id ? 'a' : '') : '';
+  const lead = (g.leaders || [])[0]; const lineTxt = g.line != null ? `${esc(g.line <= 0 ? g.home : g.away)} ${g.line === 0 ? 'PK' : '-' + Math.abs(g.line)}${g.total != null ? ' · O/U ' + f1(g.total) : ''}` : '';
+  return uiSb({ id: g.id, attr: 'data-g', live, fin, pre,
+    rows: [{ logo: logo(g.away), color: hex(A.color), name: esc(g.away), sub: esc(g.arec || ''), score: g.as, win: fin && g.as > g.hs, poss: poss === 'a' }, { logo: logo(g.home), color: hex(H.color), name: esc(g.home), sub: esc(g.hrec || ''), score: g.hs, win: fin && g.hs > g.as, poss: poss === 'h' }],
+    left: live ? uiLiveTxt(g) : fin ? `<b>${esc(g.detail || 'Final')}</b>` : esc(uiWhen(g.date)) + (g.tv ? ' · ' + esc(g.tv) : ''),
+    right: pre ? lineTxt : '', extra: live && g.last ? 'Last play: ' + esc(g.last) : (live || fin) && lead ? `${esc(lead.name)} (${esc(lead.team)}) ${esc(lead.line)}` : '' });
+};
+cfbCard = function (g) {
+  const H = g.h, A = g.a, live = g.state === 'in', fin = g.done, pre = !live && !fin; const poss = live && g.poss ? (g.poss === H.id ? 'h' : g.poss === A.id ? 'a' : '') : '';
+  const lead = (g.leaders || [])[0]; const lineTxt = (g.line != null ? cfbLineTxt(g) : '') + (g.total != null ? (g.line != null ? ' · ' : '') + 'O/U ' + g.total : '');
+  const nm = (t, r) => `${cfbRk(r)}${esc(t.short)}${cfbFCS(t.id)}`;
+  return uiSb({ id: g.id, attr: 'data-cg', live, fin, pre, top: g.note ? esc(g.note) : '',
+    rows: [{ logo: cfbLogo(A), color: hex(A.color), name: nm(A, g.ar), sub: esc(g.arec || ''), score: g.as, win: fin && g.as > g.hs, poss: poss === 'a' }, { logo: cfbLogo(H), color: hex(H.color), name: nm(H, g.hr), sub: esc(g.hrec || ''), score: g.hs, win: fin && g.hs > g.as, poss: poss === 'h' }],
+    left: live ? uiLiveTxt(g) : fin ? `<b>${esc(g.detail || 'Final')}</b>` : esc(uiWhen(g.date)) + (g.tv ? ' · ' + esc(g.tv) : '') + (g.neutral ? ' · neutral' : ''),
+    right: pre ? lineTxt : '', extra: live && g.last ? 'Last play: ' + esc(g.last) : (live || fin) && lead ? `${esc(lead.cat)}: ${esc(lead.name)} — ${esc(lead.line)}` : '' });
+};
+
+// ---------- one prediction card for both leagues ----------
+// o: {lg, gid, gattr, A:{name, abbr, logo, color, rank}, H:{...}, neutral, note, date, P (score engine), line (home spread, market), total, why:[html], sim:'data-…="id"'}
+function uiPredCard(o) {
+  const P = o.P, p = P.p, A = o.A, H = o.H, cfb = o.lg === 'cfb'; const C = glsConfidence(P); const favH = P.m >= 0; const fav = favH ? H : A; const mAbs = Math.abs(P.m);
+  const badges = []; const S = P.scen;
+  if (mAbs < (cfb ? 3.5 : 2.5)) badges.push(['Toss-up', 'b']); else if (Math.max(p, 1 - p) >= .8) badges.push([`${fav.abbr} heavy favorite`, 'g']);
+  if (P.t >= (cfb ? 62 : 50)) badges.push(['Shootout projected', '']); else if (P.t <= (cfb ? 42 : 37)) badges.push(['Defensive battle', '']);
+  if (o.line != null) { const mk = -o.line; const d = P.m - mk; if (Math.sign(mk) !== Math.sign(P.m) && Math.abs(mk) >= 1 && mAbs >= 1) badges.push([`Upset alert: model picks ${fav.abbr}, market doesn’t`, 'w']); else if (Math.abs(d) >= 3) badges.push([`Model ${f1(Math.abs(d), 1)} pts ${d > 0 ? 'higher on ' + H.abbr : 'higher on ' + A.abbr} than market`, 'w']); }
+  if (o.note) badges.unshift([o.note, '']);
+  const mkt = o.line != null ? (o.line === 0 ? 'Pick’em' : `${o.line < 0 ? H.abbr : A.abbr} -${Math.abs(o.line)}`) + (o.total != null ? ` · O/U ${o.total}` : '') : 'No line yet';
+  const sc = (lab, s) => `<tr><td style="text-align:left">${lab}</td><td>${esc(A.abbr)} ${Math.round(s.a)} – ${Math.round(s.h)} ${esc(H.abbr)}</td></tr>`;
+  return `<div class="card pc"><div class="pch"><div style="min-width:0"><div class="pcteams" ${o.gattr || ''} style="cursor:pointer">${A.logo}${A.rank ? `<span class="note">${A.rank}</span> ` : ''}${esc(A.name)} <span class="note">${o.neutral ? 'vs' : '@'}</span> ${H.logo}${H.rank ? `<span class="note">${H.rank}</span> ` : ''}${esc(H.name)}</div><div class="pcwhen">${esc(uiWhen(o.date))}</div></div><span class="avc ${C.cls}" title="How predictable this game is — not who wins">${C.lab} confidence</span></div>
+   <div class="pcscore"><div><b>${Math.round(P.ap)}</b><span>${esc(A.abbr)}</span></div><span style="align-self:center">projected</span><div><b>${Math.round(P.hp)}</b><span>${esc(H.abbr)}</span></div></div>
+   <div class="pbar" role="img" aria-label="${esc(A.abbr)} ${Math.round((1 - p) * 100)}%, ${esc(H.abbr)} ${Math.round(p * 100)}%"><i style="width:${(1 - p) * 100}%;background:${A.color}"></i><i style="width:${p * 100}%;background:${H.color}"></i></div>
+   <div class="pbl"><span><b>${pc(1 - p, 0)}</b> ${esc(A.abbr)}</span><span>Market: ${esc(mkt)}</span><span>${esc(H.abbr)} <b>${pc(p, 0)}</b></span></div>
+   ${badges.length ? `<div class="pcb">${badges.map(([t, c]) => `<span class="${c}">${esc(t)}</span>`).join('')}</div>` : ''}
+   <details><summary>Why ${esc(fav.abbr)} · scenarios</summary><ul class="why">${o.why.map(l => `<li>${l}</li>`).join('')}</ul>
+    <div class="scroll"><table><tbody>${sc('Most likely', S.likely)}${sc('Conservative', S.conservative)}${sc('High-scoring', S.high)}${sc('Low-scoring', S.low)}</tbody></table></div>
+    <p class="note">Total range ${f1(S.tRange[0], 0)}–${f1(S.tRange[1], 0)} (middle 60% of outcomes). Typical miss: ±${f1(P.sdM, 0)} points.</p></details>
+   <div class="pcf">${o.sim ? `<button class="sm" ${o.sim}>Full simulation</button>` : ''}<button class="sm" ${o.gattr || ''}>Game center</button></div></div>`;
+}
+function uiWhyNfl(P, H, A) { // reasoning from the score engine's actual inputs (no invented factors)
+  const L = [`${esc(H)} offense ${sgn(P.H.o)} vs ${esc(A)} defense ${sgn(P.A.d)} → ${esc(H)} ${f1(P.hp, 1)} expected`, `${esc(A)} offense ${sgn(P.A.o)} vs ${esc(H)} defense ${sgn(P.H.d)} → ${esc(A)} ${f1(P.ap, 1)} expected`];
+  [...(P.fx || [])].sort((x, y) => Math.abs(y.dm) + Math.abs(y.dt) - Math.abs(x.dm) - Math.abs(x.dt)).slice(0, 3).forEach(x => L.push(`${esc(x.lab)}: ${x.dm ? (x.dm > 0 ? esc(H) : esc(A)) + ' ' + sgn(Math.abs(x.dm)) + ' margin' : ''}${x.dm && x.dt ? ', ' : ''}${x.dt ? sgn(x.dt) + ' total' : ''}`));
+  if (P.nInfo < 4) L.push('Few recent games to rate these teams — less certain than usual.'); return L;
+}
+
+// ---------- NFL: this week's predictions (same card as college) ----------
+VIEWS.predict = async m => {
+  const cur = await loadCurrent(); m.innerHTML = `<h1>${esc(cur.year)} ${cur.type == 3 ? 'Postseason' : 'Week ' + esc(cur.week)} predictions</h1><div id="npOut"><div class="note">Rating every team from this season’s results…</div><div class="prog"><i id="pg"></i></div></div>`;
+  let R, games; try { games = await loadSeason(cur.year, p => prog(p)); R = rateTeams(games.filter(g => g.stype !== 3)); } catch (e) { $('npOut').innerHTML = errBox(e, 'season results'); return; }
+  if (!$('npOut')) return; const live = cur.events.filter(g => g.state === 'in'); const up = cur.events.filter(g => !g.done && g.state !== 'in').sort((a, b) => new Date(a.date) - new Date(b.date));
+  const T = a => ({ name: a, abbr: a, logo: logo(a), color: hex(TM[a]?.color) });
+  $('npOut').innerHTML = (up.length ? up.map(g => { const pr = predGame(R, g.home, g.away, g.neutral); if (!pr.P) return ''; return uiPredCard({ lg: 'nfl', A: T(g.away), H: T(g.home), neutral: g.neutral, date: g.date, P: pr.P, line: g.line, total: g.total, why: uiWhyNfl(pr.P, g.home, g.away), gattr: `data-g="${esc(g.id)}"`, sim: `data-nsim="${esc(g.id)}"` }); }).join('') : '<p class="mut">Every game this week is final. Predictions for next week appear once ESPN posts the schedule.</p>')
+    + `<p class="note">Score engine ${tag('model')}: opponent-adjusted offense and defense ratings from ${games.filter(g => g.done).length} games this season (recent games weigh more), with home field re-estimated from results. This baseline doesn’t include injuries or weather — <b>Full simulation</b> adds both, plus each team’s style. Confidence is how predictable a game is, not who wins.${live.length ? ` ${live.length} game${live.length === 1 ? ' is' : 's are'} in progress — follow ${live.length === 1 ? 'it' : 'them'} in <a href="#scores">Games</a>.` : ''}</p>`;
+  m.querySelectorAll('[data-g]').forEach(a => a.onclick = () => gameSheet(cur.events.find(g => g.id === a.dataset.g)));
+  m.querySelectorAll('[data-nsim]').forEach(b => b.onclick = () => { LS.set('simsel', { ev: b.dataset.nsim }); location.hash = 'sim'; });
+};
+// ---------- College: same card ----------
+CVIEWS.predict = async m => {
+  const cur = await cfbCurrent(); const all = LS.get('cfb:predAll', false);
+  m.innerHTML = `<div class="row" style="justify-content:space-between"><h1 style="margin:0">${esc(cfbWeekLabel(cur, cur.type, cur.week))} predictions</h1><label class="row note" style="flex-wrap:nowrap"><input type="checkbox" id="cpAll" class="cb" ${all ? 'checked' : ''}><span>All FBS</span></label></div><div id="cpOut"><div class="note">Building ratings…</div><div class="prog"><i id="pg"></i></div></div>`;
+  $('cpAll').onchange = e => { LS.set('cfb:predAll', e.target.checked); CVIEWS.predict(m); };
+  const R = await cfbRatings(p => prog(p)); if (!$('cpOut')) return;
+  const games = cur.events.filter(g => !g.done && g.state !== 'in' && (all || cfbEligible(g)) && R.r[g.h.id] != null && R.r[g.a.id] != null).sort((x, y) => new Date(x.date) - new Date(y.date));
+  const miss = cur.events.filter(g => !g.done && g.state !== 'in' && (all || cfbEligible(g))).length - games.length; const liveN = cur.events.filter(g => g.state === 'in' && (all || cfbEligible(g))).length;
+  const T = (t, r) => ({ name: t.short, abbr: cfbAb(t), logo: cfbLogo(t), color: hex(t.color), rank: r && r <= 25 ? r : null });
+  $('cpOut').innerHTML = games.length ? games.map(g => { const X = cfbExplain(R, g.h, g.a, g.neutral, null, null, g.date);
+    return uiPredCard({ lg: 'cfb', A: T(g.a, g.ar), H: T(g.h, g.hr), neutral: g.neutral, note: g.note || '', date: g.date, P: X.p.P, line: g.line, total: g.total, why: X.lines, gattr: `data-cg="${esc(g.id)}"`, sim: `data-csim="${esc(g.id)}"` }); }).join('')
+    + `<p class="note">Score engine ${tag('model')}: opponent-adjusted offense and defense ratings from ${R.games.toLocaleString()} games this season plus last season (weighted toward recent games). Injuries, opt-outs and transfers aren’t reported for college and aren’t modeled. Confidence is how predictable a game is, not who wins.${miss > 0 ? ` ${miss} game(s) skipped — a team has no completed games yet.` : ''}${liveN ? ` ${liveN} game${liveN === 1 ? ' is' : 's are'} in progress — follow ${liveN === 1 ? 'it' : 'them'} in <a href="#cfb-scores">Games</a>.` : ''}</p>` : `<p class="mut">No remaining ${all ? '' : 'ranked, title or postseason '}games this week.</p>`;
+  cfbBind(m, cur.events);
+  m.querySelectorAll('[data-csim]').forEach(b => b.onclick = () => { const g = cur.events.find(x => x.id === b.dataset.csim); LS.set('cfb:simsel', { ev: g.id, h: cfbSel(g.h), a: cfbSel(g.a), neutral: g.neutral, line: g.line, total: g.total, name: g.note }); location.hash = 'cfb-sim'; });
+};
+
+// ---------- folding: keep advanced sections one tap away ----------
+function uiFold(m, heads, label, open) {
+  const hs = [...m.querySelectorAll(':scope > h2')].filter(h => heads.some(t => h.textContent.trim().startsWith(t))); if (!hs.length || m.querySelector(`details.uifold[data-k="${CSS.escape(label)}"]`)) return null;
+  const d = document.createElement('details'); d.className = 'card uifold'; d.dataset.k = label; if (open) d.open = true; d.innerHTML = `<summary>${label}</summary>`; hs[0].before(d);
+  hs.forEach(h => { const nx = h.nextElementSibling; const sec = document.createElement('div'); sec.className = 'uifs'; const t = document.createElement('h3'); t.innerHTML = h.innerHTML; sec.append(t); h.remove(); if (nx && nx.tagName !== 'H2') sec.append(nx); d.append(sec); });
+  return d;
+}
+function uiFoldCards(m, titles, keepOpen = []) { // turn titled cards into collapsible cards
+  [...m.querySelectorAll(':scope > .card')].forEach(c => { const h = c.querySelector(':scope > h2'); if (!h || !titles.some(t => h.textContent.trim().startsWith(t))) return;
+    const d = document.createElement('details'); d.className = 'card'; if (keepOpen.some(t => h.textContent.trim().startsWith(t))) d.open = true; const s = document.createElement('summary'); s.innerHTML = h.innerHTML; d.append(s); h.remove(); while (c.firstChild) d.append(c.firstChild); c.replaceWith(d); });
+}
+function uiCapList(box, sel, n, label) { const rows = [...box.querySelectorAll(sel)].filter(r => r.style.display !== 'none'); if (rows.length <= n + 1 || box.querySelector('.uimore')) return;
+  rows.slice(n).forEach(r => r.style.display = 'none'); const b = document.createElement('button'); b.className = 'sm uimore'; b.textContent = `${label} (${rows.length})`; rows[rows.length - 1].after(b);
+  b.onclick = () => { rows.forEach(r => r.style.display = ''); b.remove(); }; }
+
+// ---------- For you: Pick'em status + your teams, on both home screens ----------
+async function uiForYou(lg, m) {
+  const anchor = m.querySelector(':scope > .row') || m.firstElementChild; if (!anchor || m.querySelector('.fy')) return; const box = document.createElement('div'); box.className = 'fy'; anchor.after(box);
+  const cards = []; const pk = `<a class="fyc" href="${lg === 'cfb' ? '#cfb-pickem' : '#pickem'}"><span style="font-size:24px">✅</span><span><b>Pick’em</b><span class="note" id="fyPk">${PX.tok ? 'Loading your picks…' : 'Pick winners, join leagues with friends, climb the leaderboard.'}</span></span><span class="go">${PX.tok ? 'Picks ›' : 'Start ›'}</span></a>`;
+  cards.push(pk); box.innerHTML = cards.join('');
+  if (!PX.tok) return; try { const p = await pxPing(); if (!p.ok) { $('fyPk').textContent = 'Turn on accounts in Pick’em to save picks.'; return; } const sel = await pxSel(lg); const W = await pxWeek(lg, sel.season, sel.wk); const t = Date.now();
+    const open = W.games.filter(g => !g.locked && !(t >= g.kick && !g.postponed)); const need = open.filter(g => !g.mine); const done = W.games.filter(g => g.mine?.result === 'w' || g.mine?.result === 'l'); const w = done.filter(g => g.mine.result === 'w').length;
+    const nxt = need.map(g => g.kick).sort((a, b) => a - b)[0]; const el = $('fyPk'); if (!el) return;
+    el.innerHTML = `${need.length ? `<b style="display:inline;color:var(--warn)">${need.length} to pick</b>${nxt ? ` · next lock in ${pxLeft(nxt - t)}` : ''}` : open.length ? 'All open games picked ✓' : 'This week’s games are locked'}${done.length ? ` · ${esc(W.label || 'This week')}: ${w}-${done.length - w}` : ''}`;
+  } catch (e) { const el = $('fyPk'); if (el) el.textContent = 'Couldn’t load your picks right now.'; }
+}
+
+// ---------- wire into existing views (wrap, never replace their data logic) ----------
+{ const wrap = (V, k, after) => { const f = V[k]; V[k] = async m => { const r = f(m); let n = 0; const iv = setInterval(() => { if (m.querySelector('h1, h2') || ++n > 120) { clearInterval(iv); try { after(m); } catch (e) { console.error(e); } } }, 100); return r; }; };
+  wrap(VIEWS, 'home', m => { if ((location.hash.slice(1) || 'home').split('-')[0] !== 'home') return;
+    const wk = $('wk'); if (wk) { const liveIds = new Set([...m.querySelectorAll('#homeLive [data-g]')].map(a => a.dataset.g)); wk.querySelectorAll('.game').forEach(r => { const b = r.querySelector('[data-ev]'); if (b && liveIds.has(b.dataset.ev)) r.style.display = 'none'; }); uiCapList(wk, '.game', 6, 'Show all games'); }
+    uiFold(m, ['Games worth investigating', 'Misleading records'], 'Model watch — market gaps & misleading records');
+    uiFold(m, ['Weather watch', 'Injury watch', 'Streaks & role changes', 'League trends'], 'Weather, injuries, streaks & league trends');
+    uiFold(m, ['Saved reports'], 'Saved reports');
+    uiForYou('nfl', m); });
+  wrap(CVIEWS, 'home', m => { if (!location.hash.startsWith('#cfb-home') && location.hash !== '#cfb') return; uiFold(m, ['Model watch'], 'Model watch — market gaps & power ratings'); uiForYou('cfb', m); });
+  const dataFold = m => uiFoldCards(m, ['Sources', 'Advanced data job', 'Data quality by feature', 'Data sources', 'Cache', 'Hosting', 'About', 'How']);
+  wrap(VIEWS, 'data', dataFold); wrap(CVIEWS, 'data', dataFold);
+  // every list of scoreboard cards gets a 2-column grid on wide screens
+  new MutationObserver(() => { document.querySelectorAll('#main h2 + .sb:not(.sbin), #main #homeLive > .sb:not(.sbin)').forEach(first => { if (first.parentElement.classList.contains('sbgrid')) return; const g = document.createElement('div'); g.className = 'sbgrid'; first.before(g); let x = first; while (x && x.classList?.contains('sb')) { const nx = x.nextElementSibling; x.classList.add('sbin'); g.append(x); x = nx; } }); }).observe(document.getElementById('main'), { childList: true, subtree: true });
+}
+// the NFL Predict group gets the same "This week" page college has
+{ const R = LG_ROUTES.nfl; if (!R.some(r => r[0] === 'predict')) { const i = R.findIndex(r => r[0] === 'sim'); R.splice(i + 1, 0, ['predict', 'Week Predictions', 'predict', 'This week']); } }
+
+// the relay moved to the gridiron-api worker (it serves ESPN data and Pick'em accounts); phones still on the old built-in address follow it
+{ const OLD = 'https://gridiron-relay.wvshawn336.workers.dev/?url='; if (CFG.proxy === OLD) { CFG.proxy = DEFAULT_RELAY; saveCfg(); PX.ping = null; } if (/gridiron-relay\.wvshawn336/.test(CFG.lgApi || '')) { CFG.lgApi = ''; saveCfg(); } }
 
 
 </script>
