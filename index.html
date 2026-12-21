@@ -352,7 +352,7 @@ function GLsimulate(cfg, n, seed, progress) {
 <script>
 // ================= GRIDIRON LAB — CORE (data, models) =================
 'use strict';
-const VERSION = "4.7.0 (2026-12-21)";
+const VERSION = "4.7.1 (2026-12-21)";
 const SITE = 'https://site.api.espn.com/apis/site/v2/sports/football/nfl';
 const STAND = 'https://site.api.espn.com/apis/v2/sports/football/nfl/standings';
 const WEB = 'https://site.web.api.espn.com/apis/common/v3/sports/football/nfl';
@@ -2475,7 +2475,7 @@ setTimeout(() => fanWelcome(false), 1200);
 // Root cause of the "Drew Allar OUT" class of bug: ESPN's game-feed injury list is a snapshot of each team's injury entries and can
 // contain OLD entries; the Injury Center and Game Center printed that raw status, and the resolver trusted report entries without
 // checking their date. Fix: every screen goes through avResolve(), and sources are ranked with timestamps checked:
-//   1. Official game-day roster for THIS game (ESPN: active = dressed / inactive)        → Active or Inactive (authoritative)
+//   1. ESPN's roster for THIS game, once it has started (listed = available; "did not play" still counts as available) → Active
 //   2. Recorded stats in this game                                                         → Active
 //   3. Official roster status (IR / PUP / NFI / Suspended / Reserve / Practice squad) — current & upcoming games only
 //   4. Injury-report entry for this game, dated 0–10 days before kickoff (older entries are ignored as stale)
@@ -2508,8 +2508,7 @@ function avEntryFresh(e, gameDate) { if (!e || !e.date) return false; const t = 
 function avResolve(p, ctx = {}) {
   const fin = (s, src, date) => Object.assign({}, s, { src, date: date || null }); const id = p.id ? String(p.id) : '';
   const gr = ctx.gameRoster && id ? ctx.gameRoster.get(id) : null;
-  if (gr && gr.active === true) return fin({ k: 'act', label: 'Active', play: 1, cls: 'good' }, gr.dnp ? 'Dressed for this game (official game-day roster) — did not play' : 'Dressed for this game (official game-day roster)');
-  if (gr && gr.active === false) return fin({ k: 'inact', label: 'Inactive', play: 0, cls: 'bad' }, 'Inactive for this game (official game-day roster)');
+  if (gr && gr.listed) return fin({ k: 'act', label: 'Active', play: 1, cls: 'good' }, gr.dnp ? 'On this game’s roster (ESPN) — available, didn’t record a stat' : 'On this game’s roster (ESPN)');
   if (ctx.played && id && ctx.played.has(id)) return fin({ k: 'act', label: 'Active', play: 1, cls: 'good' }, 'Recorded stats in this game');
   const past = ctx.state === 'post';
   const rs = avNorm(p.rosterStatus); if (rs && rs.play === 0 && !past) return fin(rs, 'Team roster status (current)');
@@ -2538,10 +2537,11 @@ const avSrc = a => a ? `${esc(a.src || '')}${a.date ? ' · ' + esc(new Date(a.da
 function avReportFor(sum_, team, gameDate) { if (!sum_) return null; const L = sum_.inj?.find(t => t.team === team)?.list || []; const days = gameDate ? (Date.parse(gameDate) - Date.now()) / 864e5 : 99; return L.length || days <= 4 ? L : null; }
 // ---- official game-day roster (ESPN core API): active (dressed) / inactive per player, published ~90 min before kickoff ----
 async function avGameRoster(lg, eid, teamId, state, gameDate) {
-  if (!eid || !teamId) return null; const t0 = gameDate ? Date.parse(gameDate) : 0; if (state === 'pre' && t0 && t0 - Date.now() > 2.5 * 36e5) return null; // not published yet
+  if (!eid || !teamId || state === 'pre') return null; // the game roster only means something once the game has started
   const base = lg === 'cfb' ? 'https://sports.core.api.espn.com/v2/sports/football/leagues/college-football' : CORE;
   try { const j = await cached(`gr:${lg}:${eid}:${teamId}`, state === 'post' ? 30 * 864e5 : 5 * 6e4, () => getJSON(`${base}/events/${eid}/competitions/${eid}/competitors/${teamId}/roster?limit=200`));
-    const m = new Map(); (j.entries || []).forEach(e => { const pid = String(e.playerId || (e.athlete?.$ref || '').match(/athletes\/(\d+)/)?.[1] || ''); if (!pid || typeof e.active !== 'boolean') return; m.set(pid, { active: e.active, dnp: !!e.didNotPlay, starter: !!e.starter }); });
+    // Being listed = on this game's roster. ESPN's "active" field is false for everyone (even starters), so it is ignored; "didNotPlay" marks players listed but unused (e.g. the dressed backup QB).
+    const m = new Map(); (j.entries || []).forEach(e => { const pid = String(e.playerId || (e.athlete?.$ref || '').match(/athletes\/(\d+)/)?.[1] || ''); if (!pid || e.valid === false) return; m.set(pid, { listed: true, dnp: !!e.didNotPlay, starter: !!e.starter }); });
     return m.size ? m : null; } catch (e) { return null; }
 }
 // Full context for one team in one game
@@ -4323,7 +4323,7 @@ function gcInj(M) { if (!M.inj.length) return M.lg === 'cfb' ? '' : '<h2>Injurie
   // Every name goes through avResolve: game-day active/inactive list first, then recorded stats, then a report entry dated for THIS game.
   const uid = 'gcInj' + Math.random().toString(36).slice(2, 8); const played = new Set(Object.values(M.pl || {}).filter(p => !p.team && p.id).map(p => String(p.id)));
   const ctxFor = (side, gr) => ({ lg: M.lg, report: M.inj.find(t => t.side === side)?.list || [], played: M.state === 'pre' ? null : played, gameDate: M.date, state: M.state || (M.done ? 'post' : 'pre'), gameRoster: gr || null });
-  const body = grs => M.inj.map(t => `<p style="margin-bottom:4px"><b>${t.side ? gcTL(M, t.side) : ''}</b></p>${avListHTML(avResolveList(t.list, ctxFor(t.side, grs && grs[t.side])), true)}`).join('') + `<p class="note">Status = game-day roster (dressed / inactive) when ESPN has it, then stats recorded in this game, then the injury report for this game. Not playing or not recording stats never counts as Out. ${tag('live')}${M.lg === 'cfb' ? ' Colleges aren’t required to publish injury reports.' : ''}</p>`;
+  const body = grs => M.inj.map(t => `<p style="margin-bottom:4px"><b>${t.side ? gcTL(M, t.side) : ''}</b></p>${avListHTML(avResolveList(t.list, ctxFor(t.side, grs && grs[t.side])), true)}`).join('') + `<p class="note">Status = ESPN’s roster for this game once it starts, then stats recorded in this game, then this game’s injury report. Not playing or not recording a stat never counts as Out. ${tag('live')}${M.lg === 'cfb' ? ' Colleges aren’t required to publish injury reports.' : ''}</p>`;
   setTimeout(async () => { const el = document.getElementById(uid); if (!el) return; const grs = {}; for (const s of ['h', 'a']) grs[s] = await avGameRoster(M.lg, M.id, M[s]?.id, M.state || (M.done ? 'post' : 'pre'), M.date); if ((grs.h || grs.a) && document.getElementById(uid)) el.innerHTML = body(grs); }, 0);
   return `<h2>Injuries &amp; availability</h2><div class="card" id="${uid}">${body(null)}</div>`; }
 
@@ -5363,6 +5363,160 @@ async function uiForYou(lg, m) {
 
 // the relay moved to the gridiron-api worker (it serves ESPN data and Pick'em accounts); phones still on the old built-in address follow it
 { const OLD = 'https://gridiron-relay.wvshawn336.workers.dev/?url='; if (CFG.proxy === OLD) { CFG.proxy = DEFAULT_RELAY; saveCfg(); PX.ping = null; } if (/gridiron-relay\.wvshawn336/.test(CFG.lgApi || '')) { CFG.lgApi = ''; saveCfg(); } }
+
+// ================= 4.7.1 — week picker (Games + Predictions, both leagues) and a full weekly prediction experience =================
+(function () { const s = document.createElement('style'); s.textContent = `
+  .wkbar{display:flex;gap:6px;align-items:center;margin:4px 0 6px}.wkbar select{flex:1;min-width:0;font-weight:750}.wkbar .sm{flex:none}
+  .wkbar2{display:flex;gap:6px;align-items:center;margin:0 0 4px}.wkbar2 select{flex:1;min-width:0}
+  .bye{font-size:12.5px;color:var(--mut);margin:10px 0}
+  .pk2{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:10px}.pk2 button{min-height:40px;font-size:14px}.pk2 button.on{border-color:var(--acc);background:var(--acc2);color:var(--ink)}
+  .pkst{font-size:12.5px;margin-top:6px}.rc{padding:10px 12px}.rcr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:center}
+  .rcr .w{font-weight:800}.rcm{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.rcm span{font-size:12px;font-weight:700;padding:3px 9px;border-radius:999px;background:var(--s2)}
+  .rcm .ok{background:#2fd27f1f;color:var(--good)}.rcm .no{background:#ff5c5c1f;color:var(--bad)}.wsum{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin:6px 0 10px}`; document.head.appendChild(s); })();
+
+// ---------- shared week picker ----------
+// weeks: [{t, w, label}] ; sel: {t, w}; cur: {t, w} (this week) — renders ‹ [grouped dropdown] › [This week]
+function uiWeekBar(id, weeks, sel, cur) {
+  const i = weeks.findIndex(x => x.t === sel.t && x.w === sel.w); const isCur = cur && sel.t === cur.t && sel.w === cur.w;
+  const grp = t => weeks.filter(x => x.t === t).map(x => `<option value="${x.t}-${x.w}" ${x.t === sel.t && x.w === sel.w ? 'selected' : ''}>${esc(x.label)}${cur && x.t === cur.t && x.w === cur.w ? ' · this week' : ''}</option>`).join('');
+  return `<div class="wkbar"><button class="sm" id="${id}P" ${i <= 0 ? 'disabled' : ''} aria-label="Previous week">‹</button><select id="${id}S" aria-label="Week">${weeks.some(x => x.t === 2) ? `<optgroup label="Regular season">${grp(2)}</optgroup>` : ''}${weeks.some(x => x.t === 3) ? `<optgroup label="Postseason">${grp(3)}</optgroup>` : ''}</select><button class="sm" id="${id}N" ${i < 0 || i >= weeks.length - 1 ? 'disabled' : ''} aria-label="Next week">›</button>${cur && !isCur ? `<button class="sm" id="${id}C">Now</button>` : ''}</div>`;
+}
+function uiBindWeek(id, weeks, sel, cur, set) {
+  const i = weeks.findIndex(x => x.t === sel.t && x.w === sel.w);
+  $(id + 'S').onchange = e => { const [t, w] = e.target.value.split('-').map(Number); set({ t, w }); };
+  $(id + 'P').onclick = () => { if (i > 0) set(weeks[i - 1]); }; $(id + 'N').onclick = () => { if (i < weeks.length - 1) set(weeks[i + 1]); };
+  if ($(id + 'C')) $(id + 'C').onclick = () => set(cur, true);
+}
+const NFL_POST = [[1, 'Wild Card'], [2, 'Divisional round'], [3, 'Conference championships'], [5, 'Super Bowl']];
+const nflWeeks = () => [...Array.from({ length: 18 }, (_, i) => ({ t: 2, w: i + 1, label: 'Week ' + (i + 1) })), ...NFL_POST.map(([w, label]) => ({ t: 3, w, label }))];
+const nflWkLabel = (t, w) => (nflWeeks().find(x => x.t === t && x.w === w) || {}).label || 'Week ' + w;
+const uiOdd = g => /postpon|cancel|suspend|delay/i.test(g.detail || g.status || '');
+
+// ---------- NFL Games: one dropdown for every week of the season, selection remembered ----------
+VIEWS.scores = async m => {
+  const cur = await loadCurrent(); const curSel = { t: +(cur.type || 2) === 3 ? 3 : 2, w: cur.week };
+  let wk = LS.get('scwk', null) || { y: cur.year, t: curSel.t, w: curSel.w };
+  if (wk.y !== cur.year && window._scwkY !== wk.y) wk = { y: cur.year, t: curSel.t, w: curSel.w };
+  const W = nflWeeks(); if (!W.some(x => x.t === +wk.t && x.w === +wk.w)) Object.assign(wk, curSel); wk.t = +wk.t; wk.w = +wk.w;
+  const draw = async (fresh) => {
+    const isNow = wk.y === cur.year && wk.t === curSel.t && wk.w === curSel.w;
+    const games = fresh && wk.y === cur.year ? await liveWeek(wk.y, wk.t, wk.w) : await loadWeek(wk.y, wk.t, wk.w); if (location.hash.split('-')[0] !== '#scores') return;
+    const odd = games.filter(g => !g.done && g.state !== 'in' && uiOdd(g)); const live = games.filter(g => g.state === 'in'), fin = games.filter(g => g.done), pre = games.filter(g => !g.done && g.state !== 'in' && !uiOdd(g));
+    pre.sort((a, b) => new Date(a.date) - new Date(b.date));
+    const playing = new Set(games.flatMap(g => [g.home, g.away])); const bye = wk.t === 2 && games.length ? Object.keys(TM).filter(a => !playing.has(a)).sort() : [];
+    m.innerHTML = `<div class="wkbar2"><select id="wY" aria-label="Season" style="flex:0 0 96px">${Array.from({ length: 16 }, (_, i) => cur.year - i).map(y => `<option ${y === wk.y ? 'selected' : ''}>${y}</option>`).join('')}</select><span class="note">${isNow ? 'This week' : esc(wk.y + ' season')}</span></div>
+     ${uiWeekBar('gw', W, wk, wk.y === cur.year ? curSel : null)}
+     <p class="note">ESPN scoreboard ${metaTag(`wk:${wk.y}:${wk.t}:${wk.w}`)}${live.length ? ' · updating every 30 s while games are live' : ''}</p>
+     <div id="pinBox"></div>${live.length ? `<h2>Live</h2>${live.map(scoreCard).join('')}` : ''}${pre.length ? `<h2>Upcoming</h2>${pre.map(scoreCard).join('')}` : ''}${odd.length ? `<h2>Postponed / delayed</h2>${odd.map(scoreCard).join('')}` : ''}${fin.length ? `<h2>Final</h2>${fin.map(scoreCard).join('')}` : ''}
+     ${games.length ? '' : `<div class="card"><p class="mut" style="margin:0">No games ${wk.t === 3 ? 'scheduled for this round yet' : 'this week'}.</p><p class="note">${wk.t === 3 ? 'Playoff matchups appear once they’re set.' : 'Pick another week above.'}</p></div>`}
+     ${bye.length ? `<p class="bye"><b>On bye:</b> ${bye.map(esc).join(', ')}</p>` : ''}
+     <p class="note">Tap a game for its game center: box score, every player’s stats, play-by-play, drives and advanced stats${wk.y !== cur.year ? ' — finished games are saved on this device after the first look' : ''}.</p>`;
+    uiBindWeek('gw', W, wk, curSel, (x, now) => { wk.t = x.t; wk.w = x.w; if (now) wk.y = cur.year; LS.set('scwk', wk); draw(!!now); });
+    $('wY').onchange = e => { wk = { y: +e.target.value, t: 2, w: 1 }; window._scwkY = wk.y; LS.set('scwk', wk); draw(); };
+    m.querySelectorAll('[data-g]').forEach(a => a.onclick = () => gameSheet(games.find(g => g.id === a.dataset.g)));
+    pinUpdate(games);
+    clearInterval(SC_TIMER); if (live.length) SC_TIMER = setInterval(() => { if (!location.hash.startsWith('#scores') || document.hidden) return; if (!$('sheet').classList.contains('on')) draw(true); }, 30000); };
+  await draw(true);
+};
+// ---------- College Games: same picker ----------
+CVIEWS.scores = async m => {
+  const cur = await cfbCurrent(); const W = cfbWeeks(cur).map(x => ({ t: x.t, w: x.w, label: x.label || cfbWeekLabel(cur, x.t, x.w) })); const curSel = { t: cur.type, w: cur.week };
+  let s = LS.get('cfb:sc', null); if (!s || !s.y || (s.y !== cur.year && window._cscY !== s.y)) s = { y: cur.year, t: cur.type, w: cur.week, g: s?.g || 'top' };
+  if (!W.some(x => x.t === s.t && x.w === s.w)) { s.t = W[0].t; s.w = W[0].w; }
+  const draw = async fresh => {
+    let games = await cfbWeek(s.y, s.t, s.w, s.g, fresh && s.y === cur.year); if (!location.hash.startsWith('#cfb-scores')) return;
+    if (s.g === 'top') games = games.filter(cfbEligible); games = games.slice().sort((x, y) => new Date(x.date) - new Date(y.date));
+    const odd = games.filter(g => !g.done && g.state !== 'in' && uiOdd(g)); const live = games.filter(g => g.state === 'in'), fin = games.filter(g => g.done), pre = games.filter(g => !g.done && g.state !== 'in' && !uiOdd(g));
+    m.innerHTML = `<div class="wkbar2"><select id="cwY" aria-label="Season" style="flex:0 0 96px">${Array.from({ length: 16 }, (_, k) => cur.year - k).map(y => `<option ${y === s.y ? 'selected' : ''}>${y}</option>`).join('')}</select><select id="cwG" aria-label="Which games">${CFB_GROUPS.map(([v, l]) => `<option value="${v}" ${v === s.g ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+     ${uiWeekBar('cgw', W, s, s.y === cur.year ? curSel : null)}
+     <p class="note">ESPN college scoreboard ${metaTag(`cfb:wk:${s.y}:${s.t}:${s.w}:${s.g === 'top' ? '80' : s.g}`)}${live.length ? ' · updates every 30 s while games are live' : ''}${s.g === 'top' ? ' · ranked-team, title and postseason games' : ''}</p>
+     ${live.length ? `<h2>Live</h2>${live.map(cfbCard).join('')}` : ''}${pre.length ? `<h2>Upcoming</h2>${pre.map(cfbCard).join('')}` : ''}${odd.length ? `<h2>Postponed / delayed</h2>${odd.map(cfbCard).join('')}` : ''}${fin.length ? `<h2>Final</h2>${fin.map(cfbCard).join('')}` : ''}
+     ${games.length ? '' : `<div class="card"><p class="mut" style="margin:0">No ${s.g === 'top' ? 'ranked-team ' : ''}games this week.</p>${s.g === 'top' ? '<p class="note">Choose “All FBS” above to see every game.</p>' : ''}</div>`}`;
+    uiBindWeek('cgw', W, s, curSel, (x, now) => { s.t = x.t; s.w = x.w; if (now) s.y = cur.year; LS.set('cfb:sc', s); draw(!!now); });
+    $('cwG').onchange = e => { s.g = e.target.value; LS.set('cfb:sc', s); draw(); };
+    $('cwY').onchange = e => { s.y = +e.target.value; window._cscY = s.y; s.t = 2; s.w = 1; LS.set('cfb:sc', s); draw(); };
+    cfbBind(m, games);
+    clearInterval(CFB.timer); if (live.length) CFB.timer = setInterval(() => { if (!location.hash.startsWith('#cfb-scores') || document.hidden) return; if (!$('sheet').classList.contains('on')) draw(true); }, 30000);
+  };
+  await draw(true);
+};
+// postponed / delayed games say so on the card itself
+{ const _n = scoreCard, _c = cfbCard;
+  scoreCard = g => { const h = _n(g); return !g.done && g.state !== 'in' && uiOdd(g) ? h.replace('<div class="sbm"><span>', `<div class="sbm"><span><b class="warn">${esc(g.detail || 'Postponed')}</b> · `) : h; };
+  cfbCard = g => { const h = _c(g); return !g.done && g.state !== 'in' && uiOdd(g) ? h.replace('<div class="sbm"><span>', `<div class="sbm"><span><b class="warn">${esc(g.detail || 'Postponed')}</b> · `) : h; }; }
+
+// ---------- Weekly predictions for ANY week (both leagues) ----------
+// Upcoming games: the score engine's projection + your pick (saved to your Pick'em account, locked at kickoff by the server).
+// Finished games: what the model said using ONLY results from before that week (walk-forward — no hindsight), the final score, and how you did.
+const PW = { sel: {}, rCache: {} };
+const PW_NFL = {
+  lg: 'nfl', hash: 'predict',
+  async cur() { const c = await loadCurrent(); return { year: c.year, sel: { t: +(c.type || 2) === 3 ? 3 : 2, w: c.week }, weeks: nflWeeks() }; },
+  games: (y, t, w) => loadWeek(y, t, w),
+  async ratings(y, asOf, onProg) { // asOf null = today
+    const k = `nfl:${y}:${asOf || 'now'}`; if (PW.rCache[k]) return PW.rCache[k];
+    const season = await loadSeason(y, onProg, true); const prior = season.filter(g => g.done && (!asOf || Date.parse(g.date) < asOf - 6 * 36e5));
+    if (prior.length < 16) return PW.rCache[k] = { none: true, n: prior.length };
+    return PW.rCache[k] = Object.assign(rateTeams(prior.filter(g => g.stype !== 3 || asOf)), { n: prior.length }); },
+  pred(R, g) { const pr = predGame(R, g.home, g.away, g.neutral); if (!pr.P) return null; const T = a => ({ name: a, abbr: a, logo: logo(a), color: hex(TM[a]?.color), id: TM[a]?.id }); return { P: pr.P, A: T(g.away), H: T(g.home), why: uiWhyNfl(pr.P, g.home, g.away) }; },
+  side: g => ({ a: { abbr: g.away, id: TM[g.away]?.id, logo: logo(g.away) }, h: { abbr: g.home, id: TM[g.home]?.id, logo: logo(g.home) }, as: g.as, hs: g.hs }),
+  gattr: g => `data-g="${esc(g.id)}"`, open: (g) => gameSheet(g), simAttr: g => `data-nsim="${esc(g.id)}"`, sim: (g) => { LS.set('simsel', { ev: g.id }); location.hash = 'sim'; },
+  label: (c, t, w) => nflWkLabel(t, w)
+};
+const PW_CFB = {
+  lg: 'cfb', hash: 'cfb-predict',
+  async cur() { const c = await cfbCurrent(); return { year: c.year, sel: { t: c.type, w: c.week }, weeks: cfbWeeks(c).map(x => ({ t: x.t, w: x.w, label: x.label || cfbWeekLabel(c, x.t, x.w) })), c }; },
+  async games(y, t, w) { const all = LS.get('cfb:predAll', false); const gs = await cfbWeek(y, t, w, '80'); return all ? gs : gs.filter(cfbEligible); },
+  async ratings(y, asOf, onProg) { const R0 = await cfbRatings(onProg); if (!asOf) return R0; const k = `cfb:${y}:${asOf}`; if (PW.rCache[k]) return PW.rCache[k];
+    const prior = (R0.season || []).filter(g => g.done && Date.parse(g.date) < asOf - 6 * 36e5); // last season's results (CFB.prevGames) carry early weeks, so no minimum here
+    const R = cfbRate(R0.season, asOf - 6 * 36e5); return PW.rCache[k] = Object.assign(R, { n: prior.length }); },
+  pred(R, g) { if (R.r?.[g.h.id] == null || R.r?.[g.a.id] == null) return null; const X = cfbExplain(R, g.h, g.a, g.neutral, null, null, g.date); const T = (t, r) => ({ name: t.short, abbr: cfbAb(t), logo: cfbLogo(t), color: hex(t.color), rank: r && r <= 25 ? r : null, id: t.id }); return { P: X.p.P, A: T(g.a, g.ar), H: T(g.h, g.hr), why: X.lines }; },
+  side: g => ({ a: { abbr: cfbAb(g.a), id: g.a.id, logo: cfbLogo(g.a) }, h: { abbr: cfbAb(g.h), id: g.h.id, logo: cfbLogo(g.h) }, as: g.as, hs: g.hs }),
+  gattr: g => `data-cg="${esc(g.id)}"`, open: (g) => cfbGameSheet(g), simAttr: g => `data-csim="${esc(g.id)}"`, sim: (g) => { LS.set('cfb:simsel', { ev: g.id, h: cfbSel(g.h), a: cfbSel(g.a), neutral: g.neutral, line: g.line, total: g.total, name: g.note }); location.hash = 'cfb-sim'; },
+  label: (c, t, w) => cfbWeekLabel(c, t, w)
+};
+async function uiPredWeek(AD, m) {
+  const n = LG_ROUTE_N; const C = await AD.cur(); const sel = PW.sel[AD.lg] || (PW.sel[AD.lg] = Object.assign({}, C.sel)); if (!C.weeks.some(x => x.t === sel.t && x.w === sel.w)) Object.assign(sel, C.sel);
+  const label = AD.label(C.c, sel.t, sel.w);
+  m.innerHTML = `<div class="row" style="justify-content:space-between"><h1 style="margin:0">${esc(label)} predictions</h1>${AD.lg === 'cfb' ? `<label class="row note" style="flex-wrap:nowrap"><input type="checkbox" id="cpAll" class="cb" ${LS.get('cfb:predAll', false) ? 'checked' : ''}><span>All FBS</span></label>` : ''}</div>
+   ${uiWeekBar('pw', C.weeks, sel, C.sel)}<div id="pwOut"><div class="note">Loading games and rating teams…</div><div class="prog"><i id="pg"></i></div></div>`;
+  uiBindWeek('pw', C.weeks, sel, C.sel, x => { PW.sel[AD.lg] = { t: x.t, w: x.w }; uiPredWeek(AD, m); });
+  if ($('cpAll')) $('cpAll').onchange = e => { LS.set('cfb:predAll', e.target.checked); uiPredWeek(AD, m); };
+  let games; try { games = (await AD.games(C.year, sel.t, sel.w)).slice().sort((a, b) => new Date(a.date) - new Date(b.date)); } catch (e) { if (n === LG_ROUTE_N) $('pwOut').innerHTML = errBox(e, 'this week’s games'); return; }
+  if (n !== LG_ROUTE_N) return;
+  const now = Date.now(); const first = games.length ? Math.min(...games.map(g => Date.parse(g.date))) : now; const weekStarted = first <= now;
+  // ratings: today's for games not yet played; walk-forward (results before this week only) for anything that has kicked off
+  let Rnow, Rwf; try { Rnow = await AD.ratings(C.year, null, p => prog(p)); if (games.some(g => g.done || g.state === 'in')) Rwf = weekStarted ? await AD.ratings(C.year, first, p => prog(p)) : Rnow; } catch (e) { if (n === LG_ROUTE_N) $('pwOut').innerHTML = errBox(e, 'team ratings'); return; }
+  if (n !== LG_ROUTE_N) return;
+  // your picks for this week (Pick'em account)
+  let mine = {}, acct = 'none', wkKey = sel.t * 100 + sel.w; if (PX.tok) { try { const p = await pxPing(); if (p.ok) { const W = await pxWeek(AD.lg, C.year, wkKey); W.games.forEach(g => { mine[g.id] = g; }); acct = 'on'; } else acct = 'setup'; } catch (e) { acct = 'err'; } }
+  const up = games.filter(g => !g.done && g.state !== 'in'), live = games.filter(g => g.state === 'in'), fin = games.filter(g => g.done);
+  const pickRow = g => { const sv = mine[g.id]; const S = AD.side(g); const locked = sv ? sv.locked : now >= Date.parse(g.date); const my = sv?.mine ? (sv.mine.side === 'home' ? S.h.id : S.a.id) : null;
+    if (acct !== 'on') return `<div class="pkst note">${acct === 'none' ? `<a href="${AD.lg === 'cfb' ? '#cfb-pprofile' : '#pprofile'}">Sign in</a> to save your pick for this game.` : acct === 'setup' ? 'Turn on Pick’em accounts to save picks.' : 'Couldn’t load your picks.'}</div>`;
+    if (!sv) return `<div class="pkst note">This game isn’t in the Pick’em schedule yet.</div>`;
+    if (locked) return `<div class="pkst note">${my ? `🔒 Your pick: <b style="color:var(--ink)">${esc(my === S.h.id ? S.h.abbr : S.a.abbr)}</b> (locked)` : 'Locked — no pick made'}</div>`;
+    return `<div class="pk2">${[['a', S.a], ['h', S.h]].map(([k, t]) => `<button class="${my === t.id ? 'on' : ''}" data-pp="${esc(g.id)}|${esc(t.id)}">${my === t.id ? '✓ ' : 'Pick '}${esc(t.abbr)}</button>`).join('')}</div><div class="pkst note">${my ? `Submitted ✓ · you can change it until kickoff (${esc(uiWhen(g.date))})` : 'Not picked yet · tap a team to submit'}</div>`; };
+  const resultCard = g => { const S = AD.side(g); const pr = Rwf && !Rwf.none ? AD.pred(Rwf, g) : null; const win = g.hs > g.as ? 'h' : g.as > g.hs ? 'a' : null; const sv = mine[g.id]; const my = sv?.mine; const myRes = my?.result;
+    const mp = pr ? (pr.P.p >= .5 ? 'h' : 'a') : null; const mOk = pr && win ? mp === win : null;
+    return `<div class="card rc"><div class="rcr"><span class="${win === 'a' ? 'w' : 'mut'}">${S.a.logo}${esc(S.a.abbr)}</span><b class="${win === 'a' ? '' : 'mut'}">${esc(g.as ?? '')}</b><span class="${win === 'h' ? 'w' : 'mut'}">${S.h.logo}${esc(S.h.abbr)}</span><b class="${win === 'h' ? '' : 'mut'}">${esc(g.hs ?? '')}</b></div>
+     <div class="rcm">${g.state === 'in' ? '<span>Live</span>' : `<span>${esc(g.detail || 'Final')}</span>`}${pr ? `<span class="${mOk === true ? 'ok' : mOk === false ? 'no' : ''}">Model: ${esc(mp === 'h' ? S.h.abbr : S.a.abbr)} ${pc(Math.max(pr.P.p, 1 - pr.P.p), 0)} · ${Math.round(pr.P.ap)}–${Math.round(pr.P.hp)}${mOk === true ? ' ✓' : mOk === false ? ' ✗' : ''}</span>` : '<span>Model: not enough earlier games</span>'}${my ? `<span class="${myRes === 'w' ? 'ok' : myRes === 'l' ? 'no' : ''}">You: ${esc(my.side === 'home' ? S.h.abbr : S.a.abbr)}${myRes === 'w' ? ' ✓' : myRes === 'l' ? ' ✗' : myRes === 'p' ? ' (push)' : ''}</span>` : acct === 'on' ? '<span>You: no pick</span>' : ''}</div>
+     <div class="pcf"><button class="sm" ${AD.gattr(g)}>Game center</button></div></div>`; };
+  const wf = { n: 0, w: 0 }; fin.forEach(g => { const pr = Rwf && !Rwf.none ? AD.pred(Rwf, g) : null; if (!pr || g.hs === g.as) return; wf.n++; if ((pr.P.p >= .5) === (g.hs > g.as)) wf.w++; });
+  const me = { n: 0, w: 0 }; Object.values(mine).forEach(g => { if (g.mine?.result === 'w') { me.n++; me.w++; } else if (g.mine?.result === 'l') me.n++; });
+  const open = up.filter(g => mine[g.id] ? !mine[g.id].locked : now < Date.parse(g.date)); const picked = open.filter(g => mine[g.id]?.mine).length;
+  const upCards = up.map(g => { const pr = Rnow && !Rnow.none ? AD.pred(Rnow, g) : null; if (!pr) return `<div class="card"><b>${esc(AD.side(g).a.abbr)} @ ${esc(AD.side(g).h.abbr)}</b><p class="note">No projection — a team has no completed games yet.</p>${pickRow(g)}</div>`;
+    return uiPredCard({ lg: AD.lg, A: pr.A, H: pr.H, neutral: g.neutral, note: g.note || '', date: g.date, P: pr.P, line: g.line, total: g.total, why: pr.why, gattr: AD.gattr(g), sim: AD.simAttr(g) }).replace(/<\/div>$/, pickRow(g) + '</div>'); }).join('');
+  $('pwOut').innerHTML = `<div class="wsum">${up.length ? `<div class="kpi"><span>Open to pick</span><b>${acct === 'on' ? `${picked}/${open.length}` : open.length}</b></div>` : ''}${fin.length ? `<div class="kpi"><span>Model this week</span><b>${wf.n ? `${wf.w}-${wf.n - wf.w}` : '—'}</b></div>` : ''}${acct === 'on' && me.n ? `<div class="kpi"><span>Your picks</span><b>${me.w}-${me.n - me.w}</b></div>` : ''}<div class="kpi"><span>Games</span><b>${fin.length}/${games.length} final</b></div></div>
+    ${up.length ? `<h2>Upcoming</h2>${upCards}` : ''}${live.length ? `<h2>In progress</h2>${live.map(resultCard).join('')}` : ''}${fin.length ? `<h2>Results</h2>${fin.map(resultCard).join('')}` : ''}${games.length ? '' : '<div class="card"><p class="mut" style="margin:0">No games for this week yet.</p></div>'}
+    <p class="note">Upcoming projections use every result so far ${tag('model')}; finished games show what the model would have said using only results from before that week (no hindsight). Your picks are saved to your Pick’em account and lock at kickoff — the server refuses changes after that. ${AD.lg === 'cfb' ? 'College injuries, opt-outs and transfers aren’t reported and aren’t modeled.' : 'The baseline projection doesn’t include injuries or weather; Full simulation adds both.'}${Rnow?.none ? ' <b>Not enough completed games yet to rate teams for upcoming games.</b>' : ''}</p>`;
+  m.querySelectorAll(AD.lg === 'cfb' ? '[data-cg]' : '[data-g]').forEach(a => a.onclick = () => AD.open(games.find(g => g.id === (a.dataset.cg || a.dataset.g))));
+  m.querySelectorAll(AD.lg === 'cfb' ? '[data-csim]' : '[data-nsim]').forEach(b => b.onclick = () => AD.sim(games.find(g => g.id === (b.dataset.csim || b.dataset.nsim))));
+  m.querySelectorAll('[data-pp]').forEach(b => b.onclick = async () => { const [gid, tid] = b.dataset.pp.split('|'); b.disabled = true;
+    try { const r = await pxApi('/picks', { method: 'PUT', body: { league: AD.lg, season: C.year, wk: wkKey, picks: { [gid]: tid } } }); const x = r.results[gid]; toast(x?.ok ? 'Pick submitted ✓' : 'Not saved: ' + (x?.why || 'error')); PX.wkData = {}; uiPredWeek(AD, m); }
+    catch (e) { toast('Not saved: ' + e.message, 4000); b.disabled = false; } });
+}
+VIEWS.predict = m => uiPredWeek(PW_NFL, m);
+CVIEWS.predict = m => uiPredWeek(PW_CFB, m);
 
 
 </script>
