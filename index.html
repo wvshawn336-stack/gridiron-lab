@@ -353,7 +353,7 @@ function GLsimulate(cfg, n, seed, progress) {
 <script>
 // ================= GRIDIRON LAB — CORE (data, models) =================
 'use strict';
-const VERSION = "4.8.0 (2026-12-21)";
+const VERSION = "4.8.1 (2026-12-21)";
 const SITE = 'https://site.api.espn.com/apis/site/v2/sports/football/nfl';
 const STAND = 'https://site.api.espn.com/apis/v2/sports/football/nfl/standings';
 const WEB = 'https://site.web.api.espn.com/apis/common/v3/sports/football/nfl';
@@ -5991,6 +5991,10 @@ nav.tab a[data-n]:not([data-n=""])::after{content:attr(data-n);position:absolute
 .nwtg{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}.nwtg b,.nwtg .note{display:block}.nwtg input{width:24px;height:24px;min-height:0;flex:none}.nwflag{font-size:13px;line-height:1.35;color:var(--mut);background:#ffb02014;border-radius:9px;padding:7px 10px;margin:8px 0;cursor:pointer}.nwflag b{color:var(--warn)}
 #nwAl{position:fixed;z-index:60;left:10px;right:10px;top:calc(env(safe-area-inset-top) + 8px);max-width:560px;margin:0 auto;display:none;background:var(--s2);border:1px solid var(--line2);border-radius:14px;padding:12px 6px 12px 14px;box-shadow:0 8px 30px #000a;gap:6px}#nwAl.on{display:flex}#nwAl>div{flex:1;cursor:pointer}#nwAl b{display:block;margin:5px 0 2px;font-size:15px;line-height:1.3}#nwAl button{background:transparent;border:0;min-width:44px}
 @media(max-width:350px){nav.tab a{font-size:8.6px}.nwbar .seg button{font-size:12.5px;padding:4px 2px}}body:not(.light) .nwtg input{color-scheme:dark}body.light .nwcats{background:var(--bg)}@media(min-width:760px){.nwcats{margin:8px -22px 10px;padding:4px 22px}.nwbar{grid-template-columns:320px 260px}.nwl{display:grid;grid-template-columns:1fr 1fr;column-gap:28px}.nwc.lead{flex-direction:row;gap:20px;align-items:center}.nwc.lead .nwhero{width:52%}.nwc.lead h3{font-size:24px}#nwD{max-width:720px;margin:0 auto}}`; document.head.appendChild(s); })();
+
+// the newer worker (gridiron-api2) takes over once it answers with both the accounts database and the news service; until then the app stays on the old one
+(async () => { const OLD = 'https://gridiron-api.wvshawn336.workers.dev', NEW = 'https://gridiron-api2.wvshawn336.workers.dev'; if (CFG.proxy !== OLD + '/?url=' || (CFG.lgApi && !CFG.lgApi.startsWith(OLD))) return;
+  try { const r = await fetch(NEW + '/api/ping', { signal: AbortSignal.timeout(8000) }); const j = r.ok ? await r.json() : null; if (!j || !j.v3 || !j.news) return; CFG.proxy = NEW + '/?url='; CFG.lgApi = ''; saveCfg(); PX.ping = null; NW.direct = 0; if (NW.busy) await NW.busy.catch(() => {}); nwOn() ? nwRefresh(true) : nwLoad().catch(() => {}); } catch (e) {} })();
 </script>
 </body>
 </html>
