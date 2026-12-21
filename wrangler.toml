@@ -1,0 +1,19 @@
+# Gridiron Lab worker settings. Cloudflare reads this file each time it deploys worker.js.
+name = "gridiron-api"
+main = "worker.js"
+compatibility_date = "2025-09-01"
+workers_dev = true
+
+# Accounts, picks, leagues and saved news
+[[d1_databases]]
+binding = "DB"
+database_name = "gridiron-db"
+database_id = "c76fd086-b221-4def-949e-b6aaf8427dc5"
+
+# News summaries (the worker caps itself at 110 a day)
+[ai]
+binding = "AI"
+
+# Refresh news and grade picks every 15 minutes
+[triggers]
+crons = ["*/15 * * * *"]
