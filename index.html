@@ -352,7 +352,7 @@ function GLsimulate(cfg, n, seed, progress) {
 <script>
 // ================= GRIDIRON LAB — CORE (data, models) =================
 'use strict';
-const VERSION = "4.5.1 (2026-12-20)";
+const VERSION = "4.6.0 (2026-12-20)";
 const SITE = 'https://site.api.espn.com/apis/site/v2/sports/football/nfl';
 const STAND = 'https://site.api.espn.com/apis/v2/sports/football/nfl/standings';
 const WEB = 'https://site.web.api.espn.com/apis/common/v3/sports/football/nfl';
@@ -467,7 +467,7 @@ async function loadTeams() {
   TEAMS.sort((a, b) => a.name.localeCompare(b.name)); TM = {}; TBYID = {}; TEAMS.forEach(t => { TM[t.abbr] = t; TBYID[t.id] = t; });
   return TEAMS;
 }
-const logo = a => TM[a]?.logo ? `<img class="logo" src="${esc(TM[a].logo)}" alt="" loading="lazy" onerror="this.remove()">` : '';
+const logo = a => TM[a]?.logo ? `<img class="logo" data-tm="${esc(a)}" src="${esc(TM[a].logo)}" alt="" loading="lazy" onerror="this.remove()">` : '';
 function parseEvent(e) {
   const c = e.competitions?.[0] || {}; const cs = c.competitors || [];
   const h = cs.find(x => x.homeAway === 'home') || cs[0] || {}, a = cs.find(x => x.homeAway === 'away') || cs[1] || {};
@@ -1186,7 +1186,7 @@ VIEWS.home = async m => {
     const dis = rows.filter(r => r.diff != null).sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff)).slice(0, 3), close = rows.slice().sort((a, b) => Math.abs(a.p.spread) - Math.abs(b.p.spread)).slice(0, 3);
     $('worth').innerHTML = `<h3>Biggest model-vs-market gaps</h3>${dis.map(r => `<div class="game"><div>${esc(r.g.away)} @ ${esc(r.g.home)}<div class="note">Market ${r.g.home} ${sgn(r.g.line)} · Model ${r.g.home} ${sgn(-r.p.spread)}</div></div><b class="${Math.abs(r.diff) > 3 ? 'warn' : ''}">${f1(Math.abs(r.diff))} pts</b></div>`).join('') || '<p class="mut">No market lines posted.</p>'}
     ${(() => { const al = cur.events.filter(g => !g.done && g.line != null && /^sim/.test(PK.ai[g.id]?.m || '')).map(g => ({ g, sim: PK.ai[g.id].hs - PK.ai[g.id].as, mk: -g.line })).filter(x => Math.abs(x.sim - x.mk) >= 3).sort((a, b) => Math.abs(b.sim - b.mk) - Math.abs(a.sim - a.mk));
-      if (!cur.events.some(g => /^sim/.test(PK.ai[g.id]?.m || ''))) return `<h3>Upset alerts</h3><p class="note">Open <a href="#pickem">Pick’em</a> once to run the simulator on this week’s games; games where it disagrees with Vegas by 3+ points will appear here with reasons.</p>`;
+      if (!cur.events.some(g => /^sim/.test(PK.ai[g.id]?.m || ''))) return `<h3>Upset alerts</h3><p class="note">Open the <a href="#predictor">Season predictor</a> once to run the simulator on this week’s games; games where it disagrees with Vegas by 3+ points will appear here with reasons.</p>`;
       return `<h3>Upset alerts (simulator vs Vegas, 3+ pts)</h3>${al.map(x => `<div class="game" style="grid-template-columns:1fr"><div><b>${esc(x.g.away)} @ ${esc(x.g.home)}</b> — simulator ${esc(x.g.home)} ${sgn(-x.sim)}, Vegas ${esc(x.g.home)} ${sgn(x.g.line)} (${f1(Math.abs(x.sim - x.mk))} pts toward ${esc(x.sim > x.mk ? x.g.home : x.g.away)})${TSTATS[x.g.hid] && TSTATS[x.g.aid] ? mismatches({ aid: x.g.aid, hid: x.g.hid, away: x.g.away, home: x.g.home }, 2) : ''}</div></div>`).join('') || '<p class="mut">No 3+ point disagreements this week.</p>'}`; })()}
     <h3>Closest on paper</h3>${close.map(r => `<div class="game"><div>${esc(r.g.away)} @ ${esc(r.g.home)}</div><b>${pc(r.p.p, 0)} home</b></div>`).join('')}
     <p class="note">The score-only model is a baseline, not a pick — it ignores injuries, weather and matchups. Run the full simulator for those. Season results: ${games.filter(g => g.done).length} games ${games.errs ? `· <span class="warn">${games.errs} weeks failed to load</span>` : ''}.</p>`;
@@ -2268,7 +2268,7 @@ async function lgPull() { // merge: newest per game wins; never overwrite a loca
   if (n) lgPush(); return n;
 }
 // Pull remote picks whenever Pick'em opens
-{ const _pv = VIEWS.pickem; VIEWS.pickem = async m => { await _pv(m); if (LGS.prof) { const n = await lgPull(); if (n && location.hash.startsWith('#pickem')) { toast(`Synced ${n} picks from your other device`); pkRender(m); } } }; }
+{ const _pv = VIEWS.pickem; VIEWS.pickem = async m => { await _pv(m); if (LGS.prof) { const n = await lgPull(); if (n && location.hash.startsWith('#predictor')) { toast(`Synced ${n} picks from your other device`); pkRender(m); } } }; }
 pkTabs.push(['league', 'League']);
 window.PK_TABS = Object.assign(window.PK_TABS || {}, { league: B => pkLeagueTab(B) });
 async function pkLeagueTab(B) {
@@ -2522,8 +2522,8 @@ function avResolve(p, ctx = {}) {
     const lt = mine.map(x => ({ x, n: avNorm(x.status) })).filter(o => o.n && ['ir', 'pup', 'nfi', 'susp'].includes(o.n.k)).sort((a, b) => (Date.parse(b.x.date) || 0) - (Date.parse(a.x.date) || 0))[0];
     if (lt && !past) return fin(lt.n, 'Injury list — long-term status', lt.x.date);
     if (undated.length && !dated.length) { const n = avNorm(undated[0].status); if (n) return fin(n, 'This game’s injury list (ESPN gave no date)'); }
-    if (!past && ctx.state !== 'in') { if (mine.length) { const o = dated.sort((a, b) => Date.parse(b.date) - Date.parse(a.date))[0]; return Object.assign(AV_UNKNOWN(`Last entry (“${o.status}”, ${new Date(o.date).toLocaleDateString([], { month: 'short', day: 'numeric' })}) is from an earlier game — not on this week’s report`), { stale: true }); }
-      return fin({ k: 'none', label: 'Active', play: 1, cls: 'good' }, 'Not on this game’s injury report'); }
+    if (!past) { if (mine.length) { const o = dated.sort((a, b) => Date.parse(b.date) - Date.parse(a.date))[0]; return Object.assign(AV_UNKNOWN(`Last entry (“${o.status}”, ${new Date(o.date).toLocaleDateString([], { month: 'short', day: 'numeric' })}) is from an earlier game — not on this week’s report`), { stale: true }); }
+      return fin({ k: 'none', label: 'Active', play: 1, cls: 'good' }, ctx.state === 'in' ? 'Not on this game’s injury report (game-day roster not available)' : 'Not on this game’s injury report'); } // a released report outranks the general injury feed
   }
   const ref = ctx.gameDate ? Date.parse(ctx.gameDate) : Date.now();
   if (p.inj && p.injDate && Math.abs(ref - Date.parse(p.injDate)) <= AV_FEED_MAX_AGE && !past) { const n = avNorm(p.inj); if (n) return fin(n, 'ESPN injury feed', p.injDate); }
@@ -2728,7 +2728,7 @@ function cfbTeam(t) {
   return o;
 }
 const cfbT = id => Object.assign({ id, abbr: '', name: 'Team ' + id, short: 'Team ' + id }, CFB.T[id] || {});
-const cfbLogo = t => t?.logo ? `<img class="logo" src="${esc(t.logo)}" alt="" loading="lazy" onerror="this.remove()">` : '';
+const cfbLogo = t => t?.logo ? `<img class="logo" data-tm="${esc(t.id || '')}" src="${esc(t.logo)}" alt="" loading="lazy" onerror="this.remove()">` : '';
 const cfbRk = r => r && r <= 25 ? `<span class="rk">${r}</span>` : '';
 const cfbFCS = id => CFB.fbs.size > 60 && id && !CFB.fbs.has(id) ? ' <span class="tag t-user" title="Not an FBS team">FCS</span>' : '';
 const cfbScore = s => num(s && typeof s === 'object' ? (s.value ?? s.displayValue) : s);
@@ -3327,7 +3327,7 @@ function cpkSummary() { const gr = cpkGraded(); const w = gr.filter(x => x.ok).l
 CVIEWS.pickem = async m => {
   m.innerHTML = '<div class="sk"></div><div class="sk" style="width:70%"></div><div class="prog"><i id="pg"></i></div>';
   try { await cpkData(p => prog(p)); } catch (e) { m.innerHTML = errBox(e, 'the college schedule'); return; }
-  if (!location.hash.startsWith('#cfb-pickem')) return; cpkRender(m); cpkPull().then(n => { if (n && location.hash.startsWith('#cfb-pickem')) { toast(`Synced ${n} college picks from your other device`); cpkRender(m); } }).catch(() => {});
+  if (!location.hash.startsWith('#cfb-predictor')) return; cpkRender(m); cpkPull().then(n => { if (n && location.hash.startsWith('#cfb-predictor')) { toast(`Synced ${n} college picks from your other device`); cpkRender(m); } }).catch(() => {});
 };
 function cpkRender(m) {
   m = m || $('main'); const S = cpkSummary();
@@ -3374,7 +3374,7 @@ async function cpkPull() { if (!LGS.prof || !CPK.games) return 0; let n = 0; awa
   if (n) { LS.set('cfbpk:picks', CPK.picks); cpkPush().catch(() => {}); } return n; }
 async function cpkLeagueTab(B, m) {
   if (!lgBase()) { B.innerHTML = '<div class="card"><p class="mut">Set your worker address in the NFL Pick’em League tab first — the same profile is used for both competitions.</p></div>'; return; }
-  if (!LGS.prof) { B.innerHTML = `<div class="card"><p>Leaderboards use the same sync profile as NFL Pick’em.</p><p class="note">Create it once in <a href="#pickem">NFL Pick’em → League</a>; it then works here too. Your college picks are stored separately from your NFL picks.</p></div>`; return; }
+  if (!LGS.prof) { B.innerHTML = `<div class="card"><p>Leaderboards use the same sync profile as NFL Pick’em.</p><p class="note">Create it once in <a href="#predictor">NFL Season predictor → League</a>; it then works here too. Your college picks are stored separately from your NFL picks.</p></div>`; return; }
   try { await cpkWorkerOK(); } catch (e) { B.innerHTML = `<div class="card"><p>${esc(cpkErr(e))}</p><p class="note">Your college picks are still saved on this device. In Cloudflare open <b>gridiron-relay → Edit code</b>, paste the new <b>worker.js</b> and tap <b>Deploy</b>. NFL sync keeps working either way.</p></div>`; return; }
   const codes = LS.get('cfbpk:leagues', []);
   B.innerHTML = `<div class="card"><b>College leagues</b><div class="row" style="margin-top:8px"><input id="cpkName" placeholder="New league name" style="flex:1"><button class="sm" id="cpkNew">Create</button></div><div class="row" style="margin-top:6px"><input id="cpkCode" placeholder="Join code" style="flex:1;text-transform:uppercase" maxlength="6"><button class="sm" id="cpkJoin">Join</button></div><p class="note">League codes are separate from NFL ones. Other players’ picks show only after kickoff.</p><div id="cpkStat" class="note"></div></div><div id="cpkLgs">${codes.length ? '' : '<p class="mut">You’re not in a college league yet.</p>'}</div>`;
@@ -3968,7 +3968,8 @@ function glPrefetch() {
   (window.requestIdleCallback || (f => setTimeout(f, 1500)))(async () => { try { await cfbTeams(); await cfbRankings().catch(() => {}); await cfbStandings().catch(() => {}); await cfbRatings().catch(() => {}); } catch (e) {} }, { timeout: 5000 });
 }
 // Boot: first screen + idle prefetch for the league that's open
-Promise.resolve(glRoute()).finally(() => setTimeout(glPrefetch, 1200));
+// first route waits until every module (game center, Pick'em platform…) has loaded, so the right view renders the first time
+{ const glBoot = () => Promise.resolve(glRoute()).finally(() => setTimeout(glPrefetch, 1200)); document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', glBoot, { once: true }) : glBoot(); }
 
 </script>
 <script>
@@ -4627,6 +4628,580 @@ async function gcFindSheet() { await uxSearch(); }
 { const _dv = VIEWS.data; VIEWS.data = async m => { await _dv(m); const box = document.createElement('div'); box.className = 'card'; const n = await GCDB.count();
   box.innerHTML = `<h2 style="margin-top:0">Saved games</h2><p class="note">${n} finished game${n === 1 ? '' : 's'} saved on this device with full box scores and play-by-play (up to ${GCDB.cap}; oldest removed first). They reopen instantly and offline.</p><button class="sm" id="gcClr">Clear saved games</button>`;
   m.appendChild(box); $('gcClr').onclick = async () => { const d = await GCDB.open(); if (d) d.transaction('games', 'readwrite').objectStore('games').clear(); GC.mem = {}; toast('Saved games cleared'); box.querySelector('.note').textContent = '0 games saved.'; }; }; }
+
+</script>
+<script>
+// ================= PICK'EM PLATFORM — accounts, saved picks, leagues, upsets, reputation, recaps (worker v3 + D1) =================
+// The server is the record: picks are validated and locked there against ESPN kickoff times. This phone keeps only unsent drafts.
+const PX = { tok: LS.get('px:tok', ''), user: LS.get('px:user', null), ping: null, pingT: 0, cal: {}, sel: {}, timer: null, wkData: {}, meT: 0, me: null };
+const PX_ACH = { perfect_week: ['🎯', 'Perfect Week', 'Every eligible pick in a week correct'], streak5: ['🔥', 'On a Roll', '5 correct picks in a row'], hot_hand: ['♨️', 'Hot Hand', '10 correct picks in a row'], giant_killer: ['🪓', 'Giant Killer', '5 correct underdog picks'], upset_specialist: ['🐺', 'Upset Specialist', '25 correct underdogs at 45%+'], consistency_king: ['👑', 'Consistency King', '150+ graded picks at 65%+'], century: ['💯', 'Century', '100 correct picks'], top_picker: ['🥇', 'Top Picker', 'Most points in the community for a week'], league_champ: ['🏆', 'League Champion', 'Won a league season'], comeback_kid: ['📈', 'Comeback Kid', 'Climbed 5+ places in a league in one week'], community_elite: ['💎', 'Community Elite', 'Reached the Legend tier'], full_slate: ['📋', 'Full Slate', 'Picked every NFL game of a week'] };
+const PX_AVATARS = ['🏈', '🦬', '🦅', '🐻', '🦁', '🐯', '🐺', '🦈', '🐴', '🐂', '🦉', '🐝', '⚡', '🔥', '❄️', '⭐', '🎯', '🏆', '👑', '💎', '🧢', '🤠', '🏴‍☠️', '🚀'];
+const PX_COLORS = ['#2f7de1', '#e0a526', '#2fd27f', '#ff5c5c', '#c08cff', '#ff7a1a', '#18b6c9', '#e64fa1', '#8a9aa9', '#5c6bff'];
+const pxLg = () => LEAGUE.cur === 'cfb' ? 'cfb' : 'nfl';
+const pxH = (lg, r, ...rest) => (lg === 'cfb' ? '#cfb-' : '#') + [r, ...rest].join('-');
+const pxArgs = () => { const p = location.hash.slice(1).split('-'); return p[0] === 'cfb' ? p.slice(2) : p.slice(1); };
+const pxAv = (u, sz = 28) => { const a = u?.avatar || (u?.username || '?')[0].toUpperCase(); return `<span class="pxav" style="width:${sz}px;height:${sz}px;font-size:${Math.round(sz * .55)}px;background:${esc(/^#[0-9a-f]{6}$/i.test(u?.color || '') ? u.color : '#3a4654')}">${esc(a)}</span>`; };
+const pxUser = (u, lg) => u?.username ? `<a class="pxu" href="${pxH(lg || pxLg(), 'pprofile', encodeURIComponent(u.username))}">${pxAv(u, 22)}<b>${esc(u.username)}</b></a>` : '<span class="mut">private player</span>';
+const pxLeft = ms => { if (ms <= 0) return 'now'; const m = Math.floor(ms / 6e4), h = Math.floor(m / 60), d = Math.floor(h / 24); return d >= 1 ? `${d}d ${h % 24}h` : h >= 1 ? `${h}h ${m % 60}m` : `${Math.max(1, m)}m`; };
+const pxKick = t => new Date(t).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const pxRec = s => s ? `${s.w}-${s.l}${s.p ? '-' + s.p : ''}` : '0-0';
+const pxTeamLogo = (t, lg, sz = 28) => { const src = (lg === 'nfl' && TM[t?.abbr]?.logo) || t?.logo || ''; return src ? `<img src="${esc(src)}" alt="" loading="lazy" style="width:${sz}px;height:${sz}px;object-fit:contain" onerror="this.style.visibility='hidden'">` : `<span style="width:${sz}px;display:inline-block"></span>`; };
+const pxTeamName = (t, lg) => lg === 'nfl' ? (t?.abbr || '') : (CFB.T?.[t?.id]?.short || t?.abbr || t?.name || '');
+const pxIsFav = (lg, t) => !!PX.user && (lg === 'nfl' ? PX.user.fav_nfl && PX.user.fav_nfl === t?.abbr : PX.user.fav_cfb && String(PX.user.fav_cfb) === String(t?.id));
+
+async function pxApi(path, opt = {}) {
+  const base = lgBase(); if (!base) { const e = new Error('No worker address set'); e.setup = 'worker'; throw e; }
+  const h = Object.assign({ 'Content-Type': 'application/json' }, PX.tok ? { Authorization: 'Bearer ' + PX.tok } : {});
+  const ac = new AbortController(); const to = setTimeout(() => ac.abort(), opt.timeout || 25000);
+  try { const r = await fetch(base + '/api/v3' + path, Object.assign({}, opt, { headers: h, signal: ac.signal, body: opt.body && typeof opt.body !== 'string' ? JSON.stringify(opt.body) : opt.body })); const j = await r.json().catch(() => ({}));
+    if (!r.ok) { const e = new Error(j.error || 'HTTP ' + r.status); e.status = r.status; e.j = j; if (r.status === 401 && PX.tok && !/^\/(login|register|password|me)$/.test(path.split('?')[0]) && /Sign in/i.test(j.error || '')) pxSignedOut(true); throw e; } return j; }
+  catch (e) { if (e.name === 'AbortError') throw new Error('The worker didn’t answer in time — check your connection'); throw e; }
+  finally { clearTimeout(to); }
+}
+async function pxPing(force) {
+  if (!force && PX.ping && Date.now() - PX.pingT < 6e4) return PX.ping;
+  const base = lgBase(); if (!base) return PX.ping = { ok: false, why: 'worker' };
+  try { const r = await fetch(base + '/api/ping'); const j = await r.json().catch(() => ({})); PX.ping = r.ok ? { ok: !!j.v3, why: j.v3 ? '' : (j.version ? 'd1' : 'code'), kv: j.kv } : { ok: false, why: r.status === 503 ? 'kv' : 'code' }; }
+  catch (e) { PX.ping = { ok: false, why: 'net', err: e.message }; }
+  PX.pingT = Date.now(); return PX.ping;
+}
+function pxSetSession(tok, user) { PX.tok = tok; PX.user = user; LS.set('px:tok', tok); LS.set('px:user', user); PX.me = null; pxApplyFavs(user, true); }
+function pxSignedOut(expired) { PX.tok = ''; PX.user = null; PX.me = null; LS.set('px:tok', ''); LS.set('px:user', null); if (expired) toast('Your session ended — sign in again'); }
+async function pxRefreshMe(force) { if (!PX.tok) return null; if (!force && PX.me && Date.now() - PX.meT < 6e4) return PX.me; try { PX.me = await pxApi('/me'); PX.meT = Date.now(); PX.user = PX.me.user; LS.set('px:user', PX.user); } catch (e) { if (e.status === 401) pxSignedOut(true); } return PX.me; }
+
+// ---- favorite teams: the account is the source of truth; the app's "My team" (theme, home card) follows it ----
+let PX_FAV_LOCK = false;
+function pxApplyFavs(u, fromServer) {
+  if (!u) return; PX_FAV_LOCK = true;
+  try { if (u.fav_nfl && u.fav_nfl !== FAN.team && typeof fanSetTeam === 'function') fanSetTeam(u.fav_nfl);
+    if (u.fav_cfb) { LS.set('cfb:myteam', String(u.fav_cfb)); const f = LS.get('cfb:fav', []); if (!f.includes(String(u.fav_cfb))) LS.set('cfb:fav', f.concat(String(u.fav_cfb))); } }
+  finally { PX_FAV_LOCK = false; }
+  if (fromServer && !u.fav_nfl && FAN.team && PX.tok) pxApi('/me', { method: 'PUT', body: { fav_nfl: FAN.team } }).then(r => { PX.user = r.user; LS.set('px:user', r.user); }).catch(() => {});
+  pxMarkFavs();
+}
+{ const _fs = fanSetTeam; fanSetTeam = function (a) { _fs(a); if (!PX_FAV_LOCK && PX.tok && (a || '') !== (PX.user?.fav_nfl || '')) pxApi('/me', { method: 'PUT', body: { fav_nfl: a || '' } }).then(r => { PX.user = r.user; LS.set('px:user', r.user); }).catch(() => {}); pxMarkFavs(); }; }
+// highlight favorite teams anywhere a team logo is drawn (schedules, scoreboards, matchup screens)
+function pxMarkFavs() {
+  const m = $('main'); if (!m) return; const lg = m.dataset.league || pxLg(); const nfl = PX.user?.fav_nfl || FAN.team || '', cfb = String(PX.user?.fav_cfb || LS.get('cfb:myteam', '') || '');
+  m.querySelectorAll('.pxfav').forEach(e => e.classList.remove('pxfav'));
+  const want = lg === 'cfb' ? cfb : nfl; if (!want) return;
+  m.querySelectorAll(`img[data-tm="${CSS.escape(want)}"]`).forEach(img => { const box = img.closest('.game, tr, .pxg, button, .gc'); if (box) box.classList.add('pxfav'); });
+}
+{ let t = null; new MutationObserver(() => { clearTimeout(t); t = setTimeout(pxMarkFavs, 120); }).observe(document.getElementById('main'), { childList: true, subtree: true }); }
+
+// ---- setup / sign-in cards ----
+const PX_GUIDE = `<ol class="note" style="padding-left:18px;margin:6px 0;line-height:1.55">
+ <li>In Safari open <b>dash.cloudflare.com</b> → <b>Storage &amp; databases → D1 SQL database</b> → <b>Create</b>. Name it <b>gridiron-db</b> (leave the rest as is).</li>
+ <li>Go to <b>Compute → Workers &amp; Pages → gridiron-relay → Settings → Bindings → Add → D1 database</b>. Variable name: <b>DB</b>, database: <b>gridiron-db</b>. Save. (Keep the existing <b>PICKS</b> KV binding.)</li>
+ <li>Open <b>Edit code</b>, select all, delete, paste the new <b>worker.js</b>, tap <b>Deploy</b>. The worker builds its own tables the first time it runs.</li>
+ <li><i>Optional:</i> <b>Settings → Trigger events → Add → Cron</b>, <b>*/15 * * * *</b>. This grades games and saves odds every 15 minutes even when nobody has the app open.</li>
+ <li>Come back and tap <b>Check again</b>.</li></ol>`;
+async function pxGate(el, lg, need = true) { // returns true when the account system is usable (and the user is signed in if `need`)
+  const p = await pxPing(); if (!el.isConnected) return false;
+  if (!p.ok) { el.innerHTML = `<div class="card"><h2 style="margin-top:0">Turn on Pick’em accounts</h2><p class="note">${p.why === 'worker' ? 'No worker address is set yet. Add your relay address in Settings &amp; Data first.' : p.why === 'net' ? 'Your worker didn’t answer. Check your connection, then try again.' : 'Your worker needs the new code and a free database before picks can be saved to accounts.'}</p>${p.why === 'worker' ? `<a class="chip" href="${lg === 'cfb' ? '#cfb-data' : '#data'}">Open Settings &amp; Data</a>` : PX_GUIDE}<div class="row"><button class="pri sm" id="pxRe">Check again</button><a class="chip" href="${pxH(lg, 'predictor')}">Use the Season predictor (this phone only)</a></div></div>`;
+    $('pxRe').onclick = async () => { await pxPing(true); glRoute(); }; return false; }
+  if (need && !PX.tok) { pxAuthCard(el, lg); return false; }
+  return true;
+}
+function pxAuthCard(el, lg, msg) {
+  const mode = PX.authMode || 'signup';
+  el.innerHTML = `<div class="card pxauth"><h2 style="margin-top:0">${mode === 'signup' ? 'Create your Pick’em account' : 'Sign in'}</h2>${msg ? `<p class="note">${esc(msg)}</p>` : '<p class="note">Your picks are saved to your account, so they follow you to any device. Picks lock at kickoff.</p>'}
+   <div class="seg"><button data-am="signup" class="${mode === 'signup' ? 'on' : ''}">Create account</button><button data-am="login" class="${mode === 'login' ? 'on' : ''}">Sign in</button></div>
+   <form id="pxAuthF" autocomplete="on"><label class="note">Username</label><input id="pxUn" name="username" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="20" placeholder="3–20 letters, numbers, _ or ." style="width:100%">
+   <label class="note" style="display:block;margin-top:8px">Password</label><input id="pxPw" name="password" type="password" autocomplete="${mode === 'signup' ? 'new-password' : 'current-password'}" minlength="8" placeholder="At least 8 characters" style="width:100%">
+   ${mode === 'signup' ? `<div class="row" style="margin-top:8px">${teamSel('pxFavN', FAN.team || '', 'Favorite NFL team (optional)')}</div><label class="row note" style="gap:6px;margin-top:8px"><input type="checkbox" id="pxPub" checked style="min-height:auto;width:22px;height:22px"> Public profile (others can find you and see your picks after kickoff)</label>` : ''}
+   <button class="pri" style="width:100%;margin-top:12px" id="pxGo">${mode === 'signup' ? 'Create account' : 'Sign in'}</button></form><p class="note" id="pxAuthMsg"></p>
+   <p class="note">Your password is stored only as a salted hash on your own Cloudflare worker. You can change it or delete your account in Profile.</p></div>`;
+  el.querySelectorAll('[data-am]').forEach(b => b.onclick = () => { PX.authMode = b.dataset.am; pxAuthCard(el, lg); });
+  $('pxAuthF').onsubmit = async e => { e.preventDefault(); const un = $('pxUn').value.trim(), pw = $('pxPw').value; const out = $('pxAuthMsg'); out.textContent = mode === 'signup' ? 'Creating…' : 'Signing in…'; $('pxGo').disabled = true;
+    try { const r = mode === 'signup' ? await pxApi('/register', { method: 'POST', body: { username: un, password: pw, fav_nfl: $('pxFavN').value || undefined, fav_cfb: LS.get('cfb:myteam', '') || undefined, public: $('pxPub').checked } }) : await pxApi('/login', { method: 'POST', body: { username: un, password: pw } });
+      pxSetSession(r.token, r.user); toast(mode === 'signup' ? `Welcome, ${r.user.username}!` : `Signed in as ${r.user.username}`); PX.wkData = {}; await pxBridgePull('nfl').catch(() => {}); await pxBridgePull('cfb').catch(() => {}); glRoute();
+      if (LGS.prof && !LS.get('px:imported:' + LGS.prof.id, false)) setTimeout(() => toast('Tip: Profile → Settings → “Move my old synced picks” brings over your older picks and leagues', 6000), 1500); }
+    catch (er) { out.innerHTML = `<span class="bad">${esc(er.message)}</span>`; $('pxGo').disabled = false; } };
+}
+function pxHead(lg, sec) { // compact account bar shown on every Pick'em screen
+  const u = PX.user; return `<div class="pxhead">${u ? `<a href="${pxH(lg, 'pprofile')}" class="pxu">${pxAv(u, 30)}<span><b>${esc(u.username)}</b><span class="note" style="display:block;line-height:1.1">${lg === 'cfb' ? 'College' : 'NFL'} Pick’em</span></span></a>` : `<span class="note">Not signed in</span>`}
+   <span style="display:flex;gap:6px;align-items:center">${u ? '' : `<a class="chip" href="${pxH(lg, 'pprofile')}">Sign in</a>`}<button class="chip" id="pxSearchU" aria-label="Find players">⌕ Players</button></span></div>`;
+}
+function pxBindHead(lg) { const b = $('pxSearchU'); if (b) b.onclick = () => pxUserSearchSheet(lg); }
+function pxUserSearchSheet(lg) {
+  $('sheetIn').innerHTML = `<input id="pxUq" placeholder="Search usernames" autocapitalize="off" style="width:100%"><div id="pxUr" style="margin-top:8px"><p class="note">Type a name. Private profiles don’t appear in search.</p></div>`; showSheet('Find players');
+  let t = null; $('pxUq').oninput = () => { clearTimeout(t); t = setTimeout(async () => { const q = $('pxUq').value.trim(); if (!q) return; try { const r = await pxApi('/users?q=' + encodeURIComponent(q)); $('pxUr').innerHTML = r.users.length ? r.users.map(u => `<a class="game" href="${pxH(lg, 'pprofile', encodeURIComponent(u.username))}" onclick="closeSheet()"><span class="pxu">${pxAv(u, 26)}<b>${esc(u.username)}</b></span><span class="note">${u.fav_nfl ? logo(u.fav_nfl) : ''}${esc(u.bio || '')}</span></a>`).join('') : '<p class="note">No public players match.</p>'; } catch (e) { $('pxUr').innerHTML = `<p class="bad note">${esc(e.message)}</p>`; } }, 250); };
+  setTimeout(() => $('pxUq')?.focus(), 200);
+}
+
+// ---- calendar + week selection (auto-advances to the current week unless you picked one this session) ----
+async function pxCal(lg, season) { const k = lg + ':' + (season || ''); const c = PX.cal[k]; if (c && Date.now() - c.t < 10 * 6e4) return c.d; const d = await pxApi(`/calendar?league=${lg}${season ? '&season=' + season : ''}`); PX.cal[k] = { d, t: Date.now() }; if (!season) PX.cal[lg + ':' + d.season] = { d, t: Date.now() }; return d; }
+async function pxSel(lg) { if (PX.sel[lg]) return PX.sel[lg]; const c = await pxCal(lg); PX.sel[lg] = { season: c.current.season, wk: c.current.wk, auto: true }; return PX.sel[lg]; }
+function pxWeekBar(lg, cal, sel, id = 'pxWk') {
+  const ws = cal.weeks || []; const i = ws.findIndex(w => w.wk === sel.wk); const y0 = cal.current?.season || sel.season;
+  return `<div class="row" style="flex-wrap:nowrap;gap:6px;margin:6px 0"><select id="${id}S" style="flex:0 0 92px">${[y0, y0 - 1, y0 - 2].map(y => `<option ${y === sel.season ? 'selected' : ''}>${y}</option>`).join('')}</select>
+   <button class="sm" id="${id}P" ${i <= 0 ? 'disabled' : ''} aria-label="Previous week">‹</button><select id="${id}W" style="flex:1;min-width:0">${ws.map(w => `<option value="${w.wk}" ${w.wk === sel.wk ? 'selected' : ''}>${esc(w.label)}${sel.season === cal.current?.season && w.wk === cal.current.wk ? ' (now)' : ''}</option>`).join('') || `<option value="${sel.wk}">Week ${sel.wk % 100}</option>`}</select><button class="sm" id="${id}N" ${i < 0 || i >= ws.length - 1 ? 'disabled' : ''} aria-label="Next week">›</button></div>`;
+}
+function pxBindWeek(lg, cal, sel, again, id = 'pxWk') {
+  const ws = cal.weeks || []; const set = (season, wk) => { PX.sel[lg] = { season, wk, auto: false }; again(); };
+  $(id + 'W').onchange = e => set(sel.season, +e.target.value);
+  $(id + 'P').onclick = () => { const i = ws.findIndex(w => w.wk === sel.wk); if (i > 0) set(sel.season, ws[i - 1].wk); };
+  $(id + 'N').onclick = () => { const i = ws.findIndex(w => w.wk === sel.wk); if (i < ws.length - 1) set(sel.season, ws[i + 1].wk); };
+  $(id + 'S').onchange = async e => { const y = +e.target.value; const c = await pxCal(lg, y).catch(() => null); const w = c?.weeks?.[0]?.wk || 201; PX.sel[lg] = { season: y, wk: y === cal.current?.season ? cal.current.wk : (c?.weeks?.slice(-1)[0]?.wk || w), auto: false }; again(); };
+}
+
+// ---- drafts (unsent picks) live on this phone until you submit ----
+const pxDraftKey = (lg, s, wk) => `px:draft:${PX.user?.username || 'anon'}:${lg}:${s}:${wk}`;
+const pxDraft = (lg, s, wk) => LS.get(pxDraftKey(lg, s, wk), {});
+const pxSetDraft = (lg, s, wk, d) => LS.set(pxDraftKey(lg, s, wk), d);
+async function pxWeek(lg, season, wk, fresh) { const k = `${lg}:${season}:${wk}`; const c = PX.wkData[k]; if (!fresh && c && Date.now() - c.t < 45e3) return c.d; const d = await pxApi(`/week?league=${lg}&season=${season}&wk=${wk}`); PX.wkData[k] = { d, t: Date.now() }; return d; }
+
+// =============== MY PICKS ===============
+async function pxMyPicks(lg, m) {
+  const n = LG_ROUTE_N; m.innerHTML = SKEL; if (!await pxGate(m, lg, false)) return;
+  let sel; try { sel = await pxSel(lg); } catch (e) { m.innerHTML = errBox(e, 'the schedule'); return; }
+  let cal = await pxCal(lg, sel.season).catch(() => null); if (!cal) cal = await pxCal(lg).catch(() => ({ weeks: [], current: sel }));
+  // auto-advance: if every game of the current week is final, show the next week
+  let W; try { W = await pxWeek(lg, sel.season, sel.wk); } catch (e) { if (n === LG_ROUTE_N) m.innerHTML = pxHead(lg) + errBox(e, 'this week’s games'); return; }
+  if (sel.auto && W.games.length && W.games.every(g => g.final || g.void)) { const i = cal.weeks.findIndex(w => w.wk === sel.wk); if (i >= 0 && i < cal.weeks.length - 1) { sel.wk = cal.weeks[i + 1].wk; try { W = await pxWeek(lg, sel.season, sel.wk); } catch (e) {} } }
+  if (n !== LG_ROUTE_N) return; if (PX.tok) pxRefreshMe();
+  const filt = LS.get('px:filter:' + lg, lg === 'cfb' ? 'all' : 'all');
+  const draw = () => {
+    if (n !== LG_ROUTE_N) return; const now = Date.now(); const D = PX.tok ? pxDraft(lg, sel.season, sel.wk) : LS.get('px:anon', {}); const gs = W.games;
+    const choice = g => { if (g.id in D) return D[g.id] || null; return g.mine ? (g.mine.side === 'home' ? g.home.id : g.away.id) : null; };
+    const locked = g => g.locked || now >= g.kick && !g.postponed;
+    const dirty = gs.filter(g => g.id in D && !locked(g) && (D[g.id] || null) !== (g.mine ? (g.mine.side === 'home' ? g.home.id : g.away.id) : null));
+    const pickedN = gs.filter(g => choice(g)).length, subN = gs.filter(g => g.mine).length, open = gs.filter(g => !locked(g));
+    const nextLock = open.map(g => g.kick).sort((a, b) => a - b)[0]; const soon = open.filter(g => !g.mine && g.kick - now < 3 * 36e5);
+    const graded = gs.filter(g => g.mine?.result === 'w' || g.mine?.result === 'l'); const wW = graded.filter(g => g.mine.result === 'w').length;
+    let list = gs.slice(); if (filt === 'top25') list = list.filter(g => g.home.rank || g.away.rank); if (filt === 'fav') list = list.filter(g => pxIsFav(lg, g.home) || pxIsFav(lg, g.away)); if (filt === 'open') list = list.filter(g => !locked(g) && !choice(g));
+    list.sort((a, b) => (pxIsFav(lg, b.home) || pxIsFav(lg, b.away)) - (pxIsFav(lg, a.home) || pxIsFav(lg, a.away)) || a.kick - b.kick);
+    m.innerHTML = `${pxHead(lg)}<div id="pxBan"></div>${pxWeekBar(lg, cal, sel)}
+     ${W.warn ? `<div class="na">${esc(W.warn)}</div>` : ''}
+     <div class="card pxprog"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><b style="font-size:20px">${subN}<span class="mut" style="font-size:15px">/${gs.length} submitted</span></b><span class="note">${nextLock ? `Next lock in <b style="color:var(--ink)" data-cd="${nextLock}">${pxLeft(nextLock - now)}</b>` : gs.length ? 'All games locked' : ''}</span></div>
+      <div class="bar" style="margin:8px 0 4px"><i style="width:${gs.length ? subN / gs.length * 100 : 0}%"></i></div>
+      <div class="note">${pickedN - subN > 0 || dirty.length ? `<b class="warn">${dirty.length} change${dirty.length === 1 ? '' : 's'} not submitted yet</b> · ` : ''}${graded.length ? `This week ${wW}-${graded.length - wW}` : 'Tap the team you think wins. Picks lock at kickoff.'}</div></div>
+     ${PX.tok ? '' : `<div class="card" style="border-color:var(--acc)"><b>Sign in to save picks</b><p class="note" style="margin:4px 0 8px">You can look around without an account. Picks only count once they’re submitted to your account.</p><a class="chip on" href="${pxH(lg, 'pprofile')}">Sign in or create an account</a></div>`}
+     <div class="scroll" style="display:flex;gap:6px;margin:6px 0">${[['all', 'All games'], ...(lg === 'cfb' ? [['top25', 'Top 25']] : []), ['fav', '★ My team'], ['open', 'Still to pick']].map(([k, l]) => `<button class="chip ${filt === k ? 'on' : ''}" style="flex:none" data-pf="${k}">${l}</button>`).join('')}</div>
+     <div id="pxFavTeams"></div>
+     ${list.map(g => pxCard(lg, g, choice(g), locked(g), now)).join('') || '<p class="mut">No games match this filter.</p>'}
+     <div class="row" style="margin:10px 0"><button class="sm" id="pxShare">Share my week</button><button class="sm" id="pxIcs" ${open.length ? '' : 'disabled'}>Add lock reminders to Calendar</button></div>
+     <details class="card"><summary>Who’s submitted (${W.submitted.length + W.privateSubmitted})</summary>${W.submitted.map(s => `<div class="game">${pxUser(s, lg)}<span class="note">${s.n} pick${s.n === 1 ? '' : 's'} · ${ago(s.t)}</span></div>`).join('') || '<p class="note">Nobody yet.</p>'}${W.privateSubmitted ? `<p class="note">+ ${W.privateSubmitted} private player${W.privateSubmitted === 1 ? '' : 's'}</p>` : ''}<p class="note">Which side someone picked stays hidden until that game kicks off.</p></details>
+     <p class="note">Schedule, kickoffs and finals from ESPN, checked by your worker ${tag('live')}. Lines are sportsbook context from ESPN, not predictions. Times are in your phone’s time zone.</p>
+     ${dirty.length && PX.tok ? '<div style="height:84px"></div>' : ''}<div id="pxBar" class="pxbar" ${dirty.length && PX.tok ? '' : 'hidden'}><span><b>${dirty.length}</b> unsent change${dirty.length === 1 ? '' : 's'}</span><button class="sm" id="pxDiscard">Discard</button><button class="pri sm" id="pxSubmit">Submit picks</button></div>`;
+    pxBindHead(lg); pxBindWeek(lg, cal, sel, () => pxMyPicks(lg, m));
+    m.querySelectorAll('[data-pf]').forEach(b => b.onclick = () => { LS.set('px:filter:' + lg, b.dataset.pf); pxMyPicks(lg, m); });
+    m.querySelectorAll('[data-pk]').forEach(b => b.onclick = () => { const [gid, tid] = b.dataset.pk.split('|'); const g = gs.find(x => x.id === gid); if (!g || locked(g)) return toast('Locked — this game has started');
+      const d = PX.tok ? pxDraft(lg, sel.season, sel.wk) : LS.get('px:anon', {}); const cur = choice(g); d[gid] = cur === tid ? '' : tid; const srv = g.mine ? (g.mine.side === 'home' ? g.home.id : g.away.id) : null; if ((d[gid] || null) === srv) delete d[gid];
+      PX.tok ? pxSetDraft(lg, sel.season, sel.wk, d) : LS.set('px:anon', d); draw(); });
+    m.querySelectorAll('[data-cm]').forEach(a => a.onclick = () => pxGameSheet(lg, W, gs.find(x => x.id === a.dataset.cm)));
+    $('pxShare').onclick = () => pxShare(`My ${lg === 'cfb' ? 'college' : 'NFL'} picks — ${W.label || 'Week ' + sel.wk % 100}:\n` + gs.filter(g => choice(g)).map(g => { const t = choice(g) === g.home.id ? g.home : g.away; const r = g.mine?.result; return `${r === 'w' ? '✅' : r === 'l' ? '❌' : r === 'p' ? '➖' : '•'} ${pxTeamName(t, lg)} (${pxTeamName(g.away, lg)} @ ${pxTeamName(g.home, lg)})`; }).join('\n') + (graded.length ? `\nRecord: ${wW}-${graded.length - wW}` : ''), 'My picks');
+    $('pxIcs').onclick = () => pxIcs(lg, open, W.label);
+    const bar = $('pxBar'); if (bar) { const tabs = $('tabs'); bar.style.bottom = ((tabs?.offsetHeight || 64) + 10) + 'px'; }
+    if ($('pxDiscard')) $('pxDiscard').onclick = () => { pxSetDraft(lg, sel.season, sel.wk, {}); draw(); };
+    if ($('pxSubmit')) $('pxSubmit').onclick = async () => { const d = pxDraft(lg, sel.season, sel.wk); const send = {}; dirty.forEach(g => send[g.id] = d[g.id] || null); $('pxSubmit').disabled = true; $('pxSubmit').textContent = 'Submitting…';
+      try { const r = await pxApi('/picks', { method: 'PUT', body: { league: lg, season: sel.season, wk: sel.wk, picks: send } }); const bad = Object.entries(r.results).filter(([, x]) => !x.ok);
+        const left = pxDraft(lg, sel.season, sel.wk); Object.keys(r.results).forEach(k => delete left[k]); pxSetDraft(lg, sel.season, sel.wk, left);
+        toast(bad.length ? `Saved ${r.saved}. ${bad.length} not saved: ${[...new Set(bad.map(([, x]) => x.why))].join(', ')}` : `Submitted ${r.saved} pick${r.saved === 1 ? '' : 's'} ✓`, bad.length ? 5000 : 2600);
+        W = await pxWeek(lg, sel.season, sel.wk, true); pxBridgePull(lg).catch(() => {}); draw(); }
+      catch (e) { toast('Not saved: ' + e.message, 5000); $('pxSubmit').disabled = false; $('pxSubmit').textContent = 'Submit picks'; } };
+    pxBanners(lg, W, soon, dirty.length);
+    pxFavTeams(lg, $('pxFavTeams'), W);
+  };
+  draw();
+  clearInterval(PX.timer); PX.timer = setInterval(() => { if (n !== LG_ROUTE_N) return clearInterval(PX.timer); const t = Date.now(); m.querySelectorAll('[data-cd]').forEach(e => { e.textContent = pxLeft(+e.dataset.cd - t); });
+    if (W.games.some(g => !g.locked && !g.postponed && t >= g.kick)) { W.games.forEach(g => { if (!g.postponed && t >= g.kick) g.locked = true; }); draw(); } }, 15000);
+}
+function pxCard(lg, g, choice, locked, now) {
+  const mine = g.mine; const srv = mine ? (mine.side === 'home' ? g.home.id : g.away.id) : null; const pending = choice !== srv;
+  const res = mine?.result; const dog = g.odds?.fav ? (g.odds.fav === 'home' ? 'away' : 'home') : null;
+  const st = g.void ? ['Canceled', 'mut'] : g.postponed && !locked ? ['Postponed · reopened', 'warn'] : res === 'w' ? ['✓ Correct', 'good'] : res === 'l' ? ['✗ Incorrect', 'bad'] : res === 'p' ? ['Push (tie)', 'mut'] : res === 'v' ? ['Void', 'mut'] : locked ? (mine ? ['🔒 Locked', ''] : ['Missed — locked', 'mut']) : pending && choice ? ['Not submitted', 'warn'] : pending && !choice && srv ? ['Removal not submitted', 'warn'] : mine ? ['Submitted ✓', 'good'] : ['Not picked', 'mut'];
+  const score = g.final || g.state === 'in' || (g.state === 'post' && !g.void);
+  const btn = side => { const t = g[side]; const sel = choice === t.id; const won = g.final && g.winner === side; const fav = pxIsFav(lg, t);
+    const ring = sel ? (res === 'w' ? 'var(--good)' : res === 'l' ? 'var(--bad)' : 'var(--acc)') : 'var(--line2)';
+    return `<button class="pxt ${sel ? 'on' : ''}" data-pk="${esc(g.id)}|${esc(t.id)}" ${locked ? 'disabled' : ''} aria-pressed="${sel}" style="border-color:${ring};opacity:${locked && !sel && !won ? .6 : 1}">
+      <span class="pxtl">${pxTeamLogo(t, lg, 34)}<span style="min-width:0"><span class="pxtn">${t.rank ? `<span class="note">#${t.rank}</span> ` : ''}${esc(pxTeamName(t, lg))}${fav ? ' <span title="Your team">★</span>' : ''}</span><span class="note">${side === 'home' ? (g.neutral ? 'neutral' : 'home') : 'away'}${dog === side ? ' · underdog' : g.odds?.fav === side ? ' · favorite' : ''}</span></span>${score && t.score != null ? `<b class="pxsc ${won ? '' : 'mut'}">${t.score}</b>` : ''}</span>
+      <span class="pxsel">${sel ? (pending ? 'YOUR PICK · not sent' : 'YOUR PICK ✓') : locked ? '' : 'Tap to pick'}</span></button>`; };
+  const odds = g.odds ? (() => { const o = g.odds; const fav = o.fav ? g[o.fav] : null; const fl = o.line == null ? null : (o.fav === 'home' ? o.line : -o.line); const txt = o.line === 0 ? 'Pick’em (even)' : fav && fl != null ? `${pxTeamName(fav, lg)} ${fl > 0 ? '+' + fl : fl}` : fav ? `${pxTeamName(fav, lg)} favored (moneyline)` : 'Line posted'; return `<span title="Captured ${esc(fmtTime(o.at))}">${esc(txt)} · ${esc(o.src)}${o.pHome != null ? ` · ${pc(o.fav === 'away' ? 1 - o.pHome : o.pHome, 0)} implied` : ''}</span>`; })() : '<span>No line published</span>';
+  const comm = g.split ? (() => { const t = g.split.home + g.split.away; if (!t) return '<span>No community picks</span>'; const hp = g.split.home / t; const maj = hp >= .5 ? 'home' : 'away';
+    return `<span class="pxsplit" title="${g.split.away} picked ${esc(pxTeamName(g.away, lg))}, ${g.split.home} picked ${esc(pxTeamName(g.home, lg))}"><i style="width:${(1 - hp) * 100}%"></i></span><span>${pc(1 - hp, 0)} ${esc(pxTeamName(g.away, lg))} · ${pc(hp, 0)} ${esc(pxTeamName(g.home, lg))} · ${t} pick${t === 1 ? '' : 's'}${choice && t >= 3 ? ((choice === g[maj].id) ? ' · <b>with the crowd</b>' : ' · <b class="warn">contrarian</b>') : ''}</span>`; })() : `<span>${g.pickers} pick${g.pickers === 1 ? '' : 's'} in · sides hidden until kickoff</span>`;
+  return `<div class="card pxg ${pxIsFav(lg, g.home) || pxIsFav(lg, g.away) ? 'pxfavg' : ''}"><div class="pxgh"><span class="note">${g.state === 'in' ? `<b class="warn">LIVE</b> ${esc(g.detail || '')}` : g.final ? 'Final' + (/OT/i.test(g.detail || '') ? ' (OT)' : '') : g.void ? 'Canceled' : esc(pxKick(g.kick))}${!locked && g.kick - now < 864e5 ? ` · locks in <b data-cd="${g.kick}">${pxLeft(g.kick - now)}</b>` : ''}</span><span class="note ${st[1]}" style="font-weight:700">${st[0]}</span></div>
+    <div class="pxtr">${btn('away')}${btn('home')}</div>
+    <div class="pxgf note">${odds}</div><a class="pxgf note" href="javascript:void 0" data-cm="${esc(g.id)}" style="display:flex;flex-direction:column;gap:3px">${comm}</a></div>`;
+}
+async function pxGameSheet(lg, W, g) {
+  if (!g) return; $('sheetIn').innerHTML = '<div class="sk"></div>'; showSheet(`${pxTeamName(g.away, lg)} @ ${pxTeamName(g.home, lg)}`);
+  if (!g.locked) { $('sheetIn').innerHTML = `<p>${g.pickers} player${g.pickers === 1 ? ' has' : 's have'} picked this game.</p><p class="note">To keep things fair, nobody can see which team anyone picked until kickoff (${esc(pxKick(g.kick))}).</p>${g.odds ? `<p class="note">Market: ${esc(g.odds.src)}, captured ${esc(fmtTime(g.odds.at))}. ${g.odds.pHome != null ? `Implied win chance ${esc(pxTeamName(g.home, lg))} ${pc(g.odds.pHome, 0)}.` : ''}</p>` : '<p class="note">No sportsbook line was published for this game.</p>'}`; return; }
+  try { const c = await pxApi(`/community?league=${lg}&season=${W.season}&wk=${W.wk}`); const x = c.games[g.id] || { home: [], away: [], hiddenHome: 0, hiddenAway: 0 };
+    const col = side => { const t = g[side]; const L = x[side]; const n = L.length + x[side === 'home' ? 'hiddenHome' : 'hiddenAway']; return `<div style="flex:1;min-width:0"><div style="display:flex;align-items:center;gap:6px">${pxTeamLogo(t, lg, 26)}<b>${esc(pxTeamName(t, lg))}</b> <span class="note">${n}</span>${g.final && g.winner === side ? ' <span class="good">✓</span>' : ''}</div>${L.map(u => `<div style="margin:4px 0">${pxUser(u, lg)}${u.following ? ' <span class="note">· following</span>' : ''}</div>`).join('')}${x[side === 'home' ? 'hiddenHome' : 'hiddenAway'] ? `<div class="note">+ ${x[side === 'home' ? 'hiddenHome' : 'hiddenAway']} private</div>` : ''}</div>`; };
+    $('sheetIn').innerHTML = `<div style="display:flex;gap:12px">${col('away')}${col('home')}</div>${g.odds ? `<p class="note" style="margin-top:10px">Pregame line: ${esc(g.odds.src)}, captured ${esc(fmtTime(g.odds.at))}.</p>` : ''}`; }
+  catch (e) { $('sheetIn').innerHTML = errBox(e, 'community picks'); }
+}
+async function pxBanners(lg, W, soon, dirty) {
+  const el = $('pxBan'); if (!el) return; const out = [];
+  if (soon.length && PX.tok) out.push(`<div class="na" style="border-color:var(--warn)">⏰ <b>${soon.length} game${soon.length === 1 ? '' : 's'}</b> lock${soon.length === 1 ? 's' : ''} within 3 hours and you haven’t picked ${soon.length === 1 ? 'it' : 'them'}.</div>`);
+  if (dirty && PX.tok) out.push(`<div class="na" style="border-color:var(--warn)">You have unsent changes — tap <b>Submit picks</b> at the bottom.</div>`);
+  el.innerHTML = out.join('');
+  if (!PX.tok) return;
+  try { const [inv, rc] = await Promise.all([pxApi('/invites').catch(() => ({ invites: [] })), pxApi(`/recaps?league=${lg}&season=${W.season}`).catch(() => null)]); if (!el.isConnected) return;
+    inv.invites.forEach(i => out.push(`<div class="na">📨 <b>${esc(i.from)}</b> invited you to <b>${esc(i.name)}</b> <button class="sm pri" data-ij="${esc(i.code)}">Join</button> <button class="sm" data-ix="${esc(i.code)}">Dismiss</button></div>`));
+    const last = rc?.ready?.[0]; if (last && LS.get('px:seenRecap:' + lg, 0) < W.season * 1000 + last) out.push(`<div class="na">📊 Results are final for <b>${esc((rc.weeks.find(w => w.wk === last) || {}).label || 'Week ' + last % 100)}</b>. <a href="${pxH(lg, 'precap', W.season, last)}">See the weekly recap</a></div>`);
+    el.innerHTML = out.join('');
+    el.querySelectorAll('[data-ij]').forEach(b => b.onclick = async () => { try { await pxApi('/league/join', { method: 'POST', body: { code: b.dataset.ij } }); toast('Joined!'); location.hash = pxH(lg, 'pleagues', b.dataset.ij); } catch (e) { toast(e.message); } });
+    el.querySelectorAll('[data-ix]').forEach(b => b.onclick = async () => { await pxApi('/invites?code=' + b.dataset.ix, { method: 'DELETE' }).catch(() => {}); b.closest('.na').remove(); });
+  } catch (e) {}
+}
+async function pxFavTeams(lg, el, W) { // your teams: this week's game, record and recent results
+  if (!el) return; const id = lg === 'nfl' ? (PX.user?.fav_nfl || FAN.team) : String(PX.user?.fav_cfb || LS.get('cfb:myteam', '') || ''); if (!id) return;
+  try { let games;
+    if (lg === 'nfl') { await loadTeams(); const cur = await loadCurrent(); const s = await loadSeason(cur.year); games = s.filter(g => g.home === id || g.away === id).map(g => ({ date: g.date, done: g.done, home: g.home === id, opp: g.home === id ? g.away : g.home, us: g.home === id ? g.hs : g.as, them: g.home === id ? g.as : g.hs, oppLogo: TM[g.home === id ? g.away : g.home]?.logo })); }
+    else { const cur = await cfbCurrent(); const s = await cfbSchedule(id, cur.year); games = s.map(g => { const home = g.h.id === id; const o = home ? g.a : g.h; return { date: g.date, done: g.done, home, opp: o.short || o.abbr, us: home ? g.hs : g.as, them: home ? g.as : g.hs, oppLogo: o.logo }; }); }
+    games.sort((a, b) => new Date(a.date) - new Date(b.date)); const done = games.filter(g => g.done); const w = done.filter(g => g.us > g.them).length, l = done.filter(g => g.us < g.them).length, t = done.length - w - l;
+    const nxt = games.find(g => !g.done); const last = done.slice(-3).reverse(); const T = lg === 'nfl' ? TM[id] : CFB.T?.[id];
+    if (!el.isConnected) return;
+    el.innerHTML = `<div class="card pxfavcard"><div style="display:flex;align-items:center;gap:10px">${lg === 'nfl' ? logo(id) : cfbLogo(T)}<div style="flex:1;min-width:0"><b>★ ${esc(T?.name || T?.nick || id)}</b><div class="note">${w}-${l}${t ? '-' + t : ''} this season</div></div><a class="chip" href="${lg === 'nfl' ? '#teams-' + id : '#cfb-teams'}">Team page</a></div>
+      <div class="note" style="margin-top:6px">${nxt ? `Next: ${nxt.home ? 'vs' : '@'} <b style="color:var(--ink)">${esc(nxt.opp)}</b> · ${esc(pxKick(nxt.date))}` : 'Season complete'}</div>
+      ${last.length ? `<div class="note">Recent: ${last.map(g => `<span class="${g.us > g.them ? 'good' : g.us < g.them ? 'bad' : ''}">${g.us > g.them ? 'W' : g.us < g.them ? 'L' : 'T'} ${g.us}-${g.them}</span> ${g.home ? 'vs' : '@'} ${esc(g.opp)}`).join(' · ')}</div>` : ''}</div>`;
+  } catch (e) {}
+}
+function pxShare(text, title) { if (navigator.share) navigator.share({ title, text }).catch(() => {}); else { navigator.clipboard?.writeText(text).then(() => toast('Copied to clipboard')).catch(() => toast('Couldn’t share')); } }
+function pxIcs(lg, open, label) { // one calendar event per lock time with a 30-minute alert — reminders that work on iPhone without push notifications
+  const by = {}; open.forEach(g => (by[g.kick] = by[g.kick] || []).push(g)); const dt = t => new Date(t).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  const ev = Object.entries(by).map(([k, gs]) => `BEGIN:VEVENT\r\nUID:gl-${lg}-${k}@gridironlab\r\nDTSTAMP:${dt(Date.now())}\r\nDTSTART:${dt(+k - 30 * 6e4)}\r\nDTEND:${dt(+k)}\r\nSUMMARY:Pick’em locks: ${gs.length} game${gs.length === 1 ? '' : 's'}\r\nDESCRIPTION:${gs.map(g => pxTeamName(g.away, lg) + ' @ ' + pxTeamName(g.home, lg)).join(', ').replace(/[,;]/g, ' ')}\r\nURL:${location.origin + location.pathname + pxH(lg, 'pickem')}\r\nBEGIN:VALARM\r\nTRIGGER:-PT0M\r\nACTION:DISPLAY\r\nDESCRIPTION:Picks lock in 30 minutes\r\nEND:VALARM\r\nEND:VEVENT`).join('\r\n');
+  const ics = `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Gridiron Lab//Pickem//EN\r\n${ev}\r\nEND:VCALENDAR\r\n`; const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' })); a.download = `pickem-locks-${lg}.ics`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+  toast(`Calendar file with ${Object.keys(by).length} lock reminder${Object.keys(by).length === 1 ? '' : 's'} — open it to add them`, 4000);
+}
+
+// ---- Season predictor bridge: the old pick-every-game tool now reads/writes your account picks (AI fills stay on this phone) ----
+const PX_SRV = { nfl: LS.get('px:srv:nfl', {}), cfb: LS.get('px:srv:cfb', {}) };
+async function pxBridgePull(lg) {
+  if (!PX.tok) return 0; const s = lg === 'nfl' ? (PK.year || NOW.year) : (CPK.year || (await cfbCurrent().catch(() => ({}))).year); if (!s) return 0;
+  const r = await pxApi(`/mypicks?league=${lg}&season=${s}`); const map = {}; let n = 0; const store = lg === 'nfl' ? PK.picks : CPK.picks;
+  r.picks.forEach(p => { const team = lg === 'nfl' ? (p.side === 'home' ? p.game.home.abbr : p.game.away.abbr) : p.team_id; map[p.gid] = team; if (store[p.gid]?.team !== team || store[p.gid]?.src !== 'me') { store[p.gid] = Object.assign({}, store[p.gid] || {}, { team, t: p.created, src: 'me' }); n++; } });
+  Object.keys(store).forEach(gid => { if (PX_SRV[lg][gid] && !map[gid] && store[gid]?.src === 'me') { delete store[gid]; n++; } }); // removed on another device
+  PX_SRV[lg] = map; LS.set('px:srv:' + lg, map); if (n) { lg === 'nfl' ? LS.set('pk:picks', PK.picks) : LS.set('cfbpk:picks', CPK.picks); if (lg === 'nfl') PK.mcCache = {}; }
+  return n;
+}
+async function pxBridgePush(lg) {
+  if (!PX.tok) return; const games = lg === 'nfl' ? PK.games : CPK.games; if (!games) return; const store = lg === 'nfl' ? PK.picks : CPK.picks; const srv = PX_SRV[lg]; const year = lg === 'nfl' ? PK.year : CPK.year;
+  const locked = lg === 'nfl' ? pkLocked : cpkLocked; const by = {};
+  games.forEach(g => { if (locked(g)) return; const loc = store[g.id]?.src === 'me' ? store[g.id].team : null; const s = srv[g.id] || null; if (loc === s) return;
+    const wk = lg === 'nfl' ? (g.stype || 2) * 100 + g.week : cpkKey(g); const team = loc == null ? null : lg === 'nfl' ? (TM[loc]?.id || loc) : loc; (by[wk] = by[wk] || {})[g.id] = team; });
+  let bad = 0, ok = 0; for (const [wk, picks] of Object.entries(by)) { try { const r = await pxApi('/picks', { method: 'PUT', body: { league: lg, season: year, wk: +wk, picks } }); ok += r.saved; bad += r.rejected; } catch (e) { bad += Object.keys(picks).length; } }
+  await pxBridgePull(lg).catch(() => {}); if (ok || bad) toast(bad ? `Saved ${ok} pick${ok === 1 ? '' : 's'} to your account; ${bad} couldn’t be saved` : `Saved ${ok} pick${ok === 1 ? '' : 's'} to your account ✓`);
+}
+{ const _op = window.onPicksChanged; let t = null; window.onPicksChanged = () => { if (PX.tok) { clearTimeout(t); t = setTimeout(() => pxBridgePush('nfl'), 1800); } else if (_op) _op(); }; }
+{ const _cp = cpkPush; let t = null; cpkPush = async () => { if (PX.tok) { clearTimeout(t); t = setTimeout(() => pxBridgePush('cfb'), 1200); return; } return _cp(); }; }
+
+// =============== LEADERBOARDS ===============
+async function pxBoard(lg, m) {
+  const n = LG_ROUTE_N; m.innerHTML = SKEL; if (!await pxGate(m, lg, false)) return;
+  const sel = await pxSel(lg).catch(() => null); if (!sel) { m.innerHTML = errBox(new Error('Schedule unavailable'), 'the schedule'); return; } const cal = await pxCal(lg, sel.season).catch(() => ({ weeks: [], current: sel }));
+  const me = PX.tok ? await pxRefreshMe() : null; const lgs = (me?.leagues || []).filter(L => L.kind === lg || L.kind === 'both');
+  const scope = LS.get('px:bscope:' + lg, 'all'); const per = LS.get('px:bper:' + lg, 'season');
+  const scopes = [['all', 'Everyone'], ...(PX.tok ? [['following', 'Following']] : []), ...lgs.map(L => ['league:' + L.code, (L.logo || '🏆') + ' ' + L.name])]; const sc = scopes.some(s => s[0] === scope) ? scope : 'all';
+  m.innerHTML = `${pxHead(lg)}<div class="scroll" style="display:flex;gap:6px;margin:6px 0">${scopes.map(([k, l]) => `<button class="chip ${sc === k ? 'on' : ''}" style="flex:none" data-sc="${esc(k)}">${esc(l)}</button>`).join('')}</div>
+   <div class="seg"><button data-per="week" class="${per === 'week' ? 'on' : ''}">Weekly</button><button data-per="season" class="${per === 'season' ? 'on' : ''}">Season</button></div>${per === 'week' ? pxWeekBar(lg, cal, sel) : `<div class="row"><select id="pxBy" style="width:auto">${[sel.season, sel.season - 1, sel.season - 2].map(y => `<option ${y === sel.season ? 'selected' : ''}>${y}</option>`).join('')}</select></div>`}<div id="pxBo"><div class="sk"></div></div>`;
+  pxBindHead(lg); m.querySelectorAll('[data-sc]').forEach(b => b.onclick = () => { LS.set('px:bscope:' + lg, b.dataset.sc); pxBoard(lg, m); }); m.querySelectorAll('[data-per]').forEach(b => b.onclick = () => { LS.set('px:bper:' + lg, b.dataset.per); pxBoard(lg, m); });
+  if (per === 'week') pxBindWeek(lg, cal, sel, () => pxBoard(lg, m)); else $('pxBy').onchange = e => { PX.sel[lg] = Object.assign({}, sel, { season: +e.target.value, auto: false }); pxBoard(lg, m); };
+  try { const r = await pxApi(`/board?league=${lg}&season=${sel.season}${per === 'week' ? '&wk=' + sel.wk : ''}&scope=${encodeURIComponent(sc)}`); if (n !== LG_ROUTE_N) return;
+    const P = r.players; const lgx = r.league; const medal = k => k === 1 ? '🥇' : k === 2 ? '🥈' : k === 3 ? '🥉' : k;
+    $('pxBo').innerHTML = `${lgx ? `<p class="note">${esc(lgx.name)} scoring: ${r.scoring.pts} pt per correct pick${r.scoring.upset_bonus ? `, +${r.scoring.upset_bonus} per correct underdog` : ''}${r.scoring.perfect_bonus ? `, +${r.scoring.perfect_bonus} for a perfect week` : ''}.</p>` : '<p class="note">1 point per correct pick. Ties (pushes) and canceled games don’t count toward win %.</p>'}
+     ${P.length ? `<div class="pxpod">${P.slice(0, 3).map(p => `<div class="pxpodi ${p.me ? 'me' : ''}"><div style="font-size:22px">${medal(p.rank)}</div>${pxAv(p, 40)}<b>${esc(p.username)}</b><span class="note">${p.pts} pts · ${pxRec(p)}</span></div>`).join('')}</div>
+     <div class="scroll"><table class="pxtbl"><thead><tr><th>#</th><th style="text-align:left">Player</th><th>W-L-P</th><th>Win %</th><th>Pts</th><th>Streak</th>${per === 'season' ? '<th>Best wk</th><th>Dogs</th>' : ''}</tr></thead><tbody>${P.map(p => `<tr class="${p.me ? 'pxme' : ''}"><td>${medal(p.rank)}${p.move ? `<span class="${p.move > 0 ? 'good' : 'bad'}" style="font-size:11px"> ${p.move > 0 ? '▲' : '▼'}${Math.abs(p.move)}</span>` : ''}</td><td style="text-align:left">${pxUser(p, lg)}${p.perfect ? ' <span title="Perfect weeks">🎯' + (p.perfect > 1 ? '×' + p.perfect : '') + '</span>' : ''}</td><td>${pxRec(p)}${p.pend ? `<span class="note"> +${p.pend}</span>` : ''}</td><td>${pc(p.pct, 0)}</td><td><b>${p.pts}</b></td><td>${p.streak ? `<span class="${p.streak.t === 'w' ? 'good' : 'bad'}">${p.streak.t.toUpperCase()}${p.streak.n}</span>` : '—'}</td>${per === 'season' ? `<td>${p.bestWeek ? `${p.bestWeek.w}-${p.bestWeek.l}` : '—'}</td><td>${p.dogN ? `${p.dogW}/${p.dogN}` : '—'}</td>` : ''}</tr>`).join('')}</tbody></table></div>` : `<div class="card"><p class="mut">No graded picks yet ${per === 'week' ? 'this week' : 'this season'}.</p></div>`}
+     ${r.hiddenPrivate ? `<p class="note">${r.hiddenPrivate} private player${r.hiddenPrivate === 1 ? ' isn’t' : 's aren’t'} listed.</p>` : ''}<p class="note">▲▼ = places moved since the previous completed week. “+n” = picks still waiting on a result. Updated from verified finals only.</p>`;
+  } catch (e) { if (n === LG_ROUTE_N) $('pxBo').innerHTML = errBox(e, 'the leaderboard'); }
+}
+
+// =============== COMMUNITY PICKS ===============
+async function pxCommunity(lg, m) {
+  const n = LG_ROUTE_N; m.innerHTML = SKEL; if (!await pxGate(m, lg, false)) return;
+  const sel = await pxSel(lg); const cal = await pxCal(lg, sel.season).catch(() => ({ weeks: [], current: sel }));
+  m.innerHTML = `${pxHead(lg)}${pxWeekBar(lg, cal, sel)}<div id="pxCo"><div class="sk"></div></div>`; pxBindHead(lg); pxBindWeek(lg, cal, sel, () => pxCommunity(lg, m));
+  try { const [W, C, U] = await Promise.all([pxWeek(lg, sel.season, sel.wk), pxApi(`/community?league=${lg}&season=${sel.season}&wk=${sel.wk}`), pxApi(`/upsets?league=${lg}&season=${sel.season}&wk=${sel.wk}`).catch(() => null)]); if (n !== LG_ROUTE_N) return;
+    const rows = W.games.map(g => { const x = C.games[g.id]; if (!g.locked || !g.split) return `<div class="card pxg"><div class="pxgh"><span><b>${esc(pxTeamName(g.away, lg))}</b> @ <b>${esc(pxTeamName(g.home, lg))}</b></span><span class="note">${esc(pxKick(g.kick))}</span></div><p class="note" style="margin:4px 0 0">${g.pickers} pick${g.pickers === 1 ? '' : 's'} in · revealed at kickoff</p></div>`;
+      const t = g.split.home + g.split.away; const hp = t ? g.split.home / t : .5; const won = g.final ? g.winner : null; const correct = won && t ? g.split[won] / t : null; const maj = hp >= .5 ? 'home' : 'away';
+      const side = s => { const L = x ? x[s] : []; const hid = x ? x[s === 'home' ? 'hiddenHome' : 'hiddenAway'] : 0; const share = s === 'home' ? hp : 1 - hp;
+        return `<div style="flex:1;min-width:0"><div style="display:flex;align-items:center;gap:6px">${pxTeamLogo(g[s], lg, 24)}<b>${esc(pxTeamName(g[s], lg))}</b>${won === s ? ' <span class="good">✓</span>' : ''}</div><div class="note">${pc(share, 0)} · ${(L?.length || 0) + hid}${t >= 3 ? (s === maj ? ' · <b>majority</b>' : ' · <b class="warn">unpopular</b>') : ''}</div><div style="margin-top:4px">${(L || []).slice(0, 8).map(u => `<div>${pxUser(u, lg)}</div>`).join('')}${(L || []).length > 8 ? `<div class="note">+${L.length - 8} more</div>` : ''}${hid ? `<div class="note">+${hid} private</div>` : ''}</div></div>`; };
+      return `<div class="card pxg"><div class="pxgh"><span class="note">${g.final ? 'Final ' + g.away.score + '–' + g.home.score : g.state === 'in' ? 'LIVE' : g.void ? 'Canceled' : 'Locked'}</span><span class="note">${correct != null ? `<b>${pc(correct, 0)}</b> picked it right` : ''}</span></div><span class="pxsplit" style="margin:6px 0"><i style="width:${(1 - hp) * 100}%"></i></span><div style="display:flex;gap:12px">${side('away')}${side('home')}</div></div>`; }).join('');
+    const up = U?.upsets?.length ? `<div class="card"><h3 style="margin-top:0">Biggest upset picks this week</h3>${U.upsets.slice(0, 5).map(u => `<div class="game"><span>${pxTeamLogo(u.game[u.game.winner], lg, 22)} <b>${esc(pxTeamName(u.game[u.game.winner], lg))}</b> <span class="note">(${pc(u.dogP, 0)} market chance)</span></span><span class="note">${u.callers.length + u.callersPrivate ? `called by ${u.callers.map(c => esc(c)).join(', ')}${u.callersPrivate ? ` +${u.callersPrivate} private` : ''}` : 'nobody called it'}</span></div>`).join('')}</div>` : '';
+    $('pxCo').innerHTML = up + (rows || '<p class="mut">No games this week.</p>') + `<p class="note">Picks are shown only after each game kicks off, so nobody can copy them. Percentages count everyone, private players included.</p>`;
+  } catch (e) { if (n === LG_ROUTE_N) $('pxCo').innerHTML = errBox(e, 'community picks'); }
+}
+
+// =============== COMPARE USERS ===============
+async function pxCompare(lg, m) {
+  const n = LG_ROUTE_N; m.innerHTML = SKEL; if (!await pxGate(m, lg, false)) return; const sel = await pxSel(lg);
+  const a0 = decodeURIComponent(pxArgs()[0] || '') || PX.user?.username || '', b0 = decodeURIComponent(pxArgs()[1] || '') || LS.get('px:cmpb', '');
+  const me = PX.tok ? await pxRefreshMe() : null; const sugg = (me?.following || []).map(f => f.username);
+  m.innerHTML = `${pxHead(lg)}<div class="card"><div class="row" style="flex-wrap:nowrap"><input id="pxCa" list="pxCl" value="${esc(a0)}" placeholder="Player A" autocapitalize="off" style="flex:1;min-width:0"><b>vs</b><input id="pxCb" list="pxCl" value="${esc(b0)}" placeholder="Player B" autocapitalize="off" style="flex:1;min-width:0"></div><datalist id="pxCl">${sugg.map(s => `<option value="${esc(s)}">`).join('')}</datalist>
+   <div class="row" style="margin-top:6px"><select id="pxCy" style="width:auto">${[sel.season, sel.season - 1, sel.season - 2].map(y => `<option>${y}</option>`).join('')}</select><button class="pri sm" id="pxCgo">Compare</button></div></div><div id="pxCo"></div>`; pxBindHead(lg);
+  const go = async () => { const a = $('pxCa').value.trim(), b = $('pxCb').value.trim(); if (!a || !b) return; LS.set('px:cmpb', b); const el = $('pxCo'); el.innerHTML = '<div class="sk"></div>';
+    try { const r = await pxApi(`/compare?league=${lg}&season=${$('pxCy').value}&a=${encodeURIComponent(a)}&b=${encodeURIComponent(b)}`); if (n !== LG_ROUTE_N) return;
+      const row = (k, va, vb, better) => `<tr><td style="text-align:left">${k}</td><td class="${better === 'a' ? 'good' : ''}">${va}</td><td class="${better === 'b' ? 'good' : ''}">${vb}</td></tr>`; const cmp = (x, y) => x == null || y == null ? '' : x > y ? 'a' : y > x ? 'b' : '';
+      const S = r.sa, T = r.sb; const gl = x => `${pxTeamLogo(x.game[x.a], lg, 18)}`;
+      el.innerHTML = `<div class="card"><div style="display:flex;justify-content:space-around;text-align:center"><div>${pxAv(r.a, 46)}<div>${pxUser(r.a, lg)}</div></div><div style="align-self:center;font-size:22px;font-weight:800">${r.h2h.a}–${r.h2h.b}<div class="note">on ${r.common} shared game${r.common === 1 ? '' : 's'}</div></div><div>${pxAv(r.b, 46)}<div>${pxUser(r.b, lg)}</div></div></div></div>
+       <div class="scroll"><table class="pxtbl"><thead><tr><th></th><th>${esc(r.a.username)}</th><th>${esc(r.b.username)}</th></tr></thead><tbody>
+        ${row('Record', pxRec(S), pxRec(T), cmp(S.w - S.l, T.w - T.l))}${row('Win %', pc(S.pct, 1), pc(T.pct, 1), cmp(S.pct, T.pct))}${row('Points', S.pts, T.pts, cmp(S.pts, T.pts))}
+        ${row('Current streak', S.streak ? S.streak.t.toUpperCase() + S.streak.n : '—', T.streak ? T.streak.t.toUpperCase() + T.streak.n : '—', '')}${row('Longest win streak', S.best || 0, T.best || 0, cmp(S.best, T.best))}${row('Underdogs', `${S.dogW || 0}/${S.dogN || 0}`, `${T.dogW || 0}/${T.dogN || 0}`, cmp(S.dogW, T.dogW))}
+        ${row('Weekly matchups won', r.weekWins.a, r.weekWins.b, cmp(r.weekWins.a, r.weekWins.b))}</tbody></table></div>
+       <div class="card"><h3 style="margin-top:0">Week by week</h3>${r.weeks.map(w => `<div class="game"><span>Week ${w.wk % 100}${Math.floor(w.wk / 100) === 3 ? ' (post)' : ''}</span><span class="${w.winner === 'a' ? 'good' : ''}">${w.a.w}-${w.a.l}</span><span class="${w.winner === 'b' ? 'good' : ''}">${w.b.w}-${w.b.l}</span><span class="note">${w.done ? (w.winner === 'tie' ? 'tie' : esc(w.winner === 'a' ? r.a.username : r.b.username)) : 'in progress'}</span></div>`).join('') || '<p class="note">No overlapping weeks yet.</p>'}</div>
+       <details class="card" ${r.disagree.length ? 'open' : ''}><summary>Disagreed on ${r.disagree.length} game${r.disagree.length === 1 ? '' : 's'}</summary>${r.disagree.map(x => `<div class="game"><span class="note">${esc(pxTeamName(x.game.away, lg))} @ ${esc(pxTeamName(x.game.home, lg))}</span><span class="${x.ra === 'w' ? 'good' : x.ra === 'l' ? 'bad' : ''}">${pxTeamLogo(x.game[x.a], lg, 18)} ${esc(pxTeamName(x.game[x.a], lg))}</span><span class="${x.rb === 'w' ? 'good' : x.rb === 'l' ? 'bad' : ''}">${pxTeamLogo(x.game[x.b], lg, 18)} ${esc(pxTeamName(x.game[x.b], lg))}</span></div>`).join('')}</details>
+       <details class="card"><summary>Agreed on ${r.agree.length} game${r.agree.length === 1 ? '' : 's'}</summary>${r.agree.map(x => `<div class="game"><span class="note">${esc(pxTeamName(x.game.away, lg))} @ ${esc(pxTeamName(x.game.home, lg))}</span><span class="${x.ra === 'w' ? 'good' : x.ra === 'l' ? 'bad' : ''}">${gl(x)} ${esc(pxTeamName(x.game[x.a], lg))}</span></div>`).join('')}</details>
+       <p class="note">Only games that have kicked off are compared.</p>`; }
+    catch (e) { el.innerHTML = errBox(e, 'the comparison'); } };
+  $('pxCgo').onclick = go; if (a0 && b0) go();
+}
+
+// =============== UPSET TRACKER ===============
+async function pxUpsets(lg, m) {
+  const n = LG_ROUTE_N; m.innerHTML = SKEL; if (!await pxGate(m, lg, false)) return; const sel = await pxSel(lg); const cal = await pxCal(lg, sel.season).catch(() => ({ weeks: [], current: sel }));
+  const per = LS.get('px:uper:' + lg, 'week');
+  m.innerHTML = `${pxHead(lg)}<div class="seg"><button data-per="week" class="${per === 'week' ? 'on' : ''}">This week</button><button data-per="season" class="${per === 'season' ? 'on' : ''}">Season</button></div>${per === 'week' ? pxWeekBar(lg, cal, sel) : ''}<div id="pxUo"><div class="sk"></div></div>`;
+  pxBindHead(lg); m.querySelectorAll('[data-per]').forEach(b => b.onclick = () => { LS.set('px:uper:' + lg, b.dataset.per); pxUpsets(lg, m); }); if (per === 'week') pxBindWeek(lg, cal, sel, () => pxUpsets(lg, m));
+  try { const r = await pxApi(`/upsets?league=${lg}&season=${sel.season}${per === 'week' ? '&wk=' + sel.wk : ''}`); if (n !== LG_ROUTE_N) return;
+    const tb = (L, cols) => L.length ? `<div class="scroll"><table class="pxtbl"><thead><tr><th style="text-align:left">Player</th>${cols.map(c => `<th>${c[0]}</th>`).join('')}</tr></thead><tbody>${L.map(p => `<tr class="${p.me ? 'pxme' : ''}"><td style="text-align:left">${pxUser(p, lg)}</td>${cols.map(c => `<td>${c[1](p)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '<p class="note">Nobody has graded underdog picks yet.</p>';
+    $('pxUo').innerHTML = `<div class="kpis"><div class="kpi"><span>Underdog picks</span><b>${r.totals.dogPicks}</b></div><div class="kpi"><span>Correct</span><b class="good">${r.totals.dogWins}</b></div><div class="kpi"><span>Incorrect</span><b class="bad">${r.totals.dogLosses}</b></div><div class="kpi"><span>Hit rate</span><b>${pc(r.totals.dogPicks ? r.totals.dogWins / r.totals.dogPicks : null, 0)}</b></div></div>
+     <div class="card"><h3 style="margin-top:0">Biggest upsets ${per === 'week' ? 'this week' : 'this season'}</h3>${r.upsets.map(u => { const w = u.game[u.game.winner], l = u.game[u.game.winner === 'home' ? 'away' : 'home']; return `<div class="game pxup"><span style="display:flex;gap:8px;align-items:center">${pxTeamLogo(w, lg, 30)}<span><b>${esc(pxTeamName(w, lg))}</b> beat ${esc(pxTeamName(l, lg))} ${w.score}–${l.score}<div class="note">${pc(u.dogP, 0)} market chance · ${esc(u.game.odds?.src || '')}, ${esc(fmtTime(u.game.odds?.at))}</div></span></span><span class="note" style="text-align:right">${u.callers.length || u.callersPrivate ? `🎯 ${u.callers.map(esc).join(', ')}${u.callersPrivate ? ` +${u.callersPrivate}` : ''}` : 'nobody called it'}<br>${u.pickers} picker${u.pickers === 1 ? '' : 's'}</span></div>`; }).join('') || '<p class="note">No underdog has won yet.</p>'}</div>
+     ${per === 'week' && r.pendingDogs.length ? `<details class="card"><summary>Underdogs still to play (${r.pendingDogs.length})</summary>${r.pendingDogs.map(x => { const d = x.game.odds.fav === 'home' ? 'away' : 'home'; return `<div class="game"><span>${pxTeamLogo(x.game[d], lg, 20)} ${esc(pxTeamName(x.game[d], lg))} <span class="note">(${pc(d === 'home' ? x.game.odds.pHome : 1 - x.game.odds.pHome, 0)})</span></span><span class="note">${x.dogPickers == null ? 'picks hidden until kickoff' : x.dogPickers + ' took the underdog'}</span></div>`; }).join('')}</details>` : ''}
+     <div class="card"><h3 style="margin-top:0">Most correct underdog picks</h3>${tb(r.mostCorrect, [['Correct', p => `<b>${p.dogW}</b>`], ['Dog picks', p => p.dogN], ['Hit %', p => pc(p.dogPct, 0)]])}</div>
+     <div class="card"><h3 style="margin-top:0">Best underdog accuracy <span class="note">(5+ underdog picks)</span></h3>${tb(r.bestAccuracy, [['Hit %', p => `<b>${pc(p.dogPct, 0)}</b>`], ['W-L', p => `${p.dogW}-${p.dogL}`], ['Favorites', p => `${p.favW}-${p.favL}`]])}</div>
+     <p class="note">${esc(r.oddsNote)} ${r.noOddsGames ? `${r.noOddsGames} game${r.noOddsGames === 1 ? '' : 's'} had no line and ${r.noOddsGames === 1 ? 'isn’t' : 'aren’t'} counted.` : ''} Lines are context, not predictions. Underdog bonuses only apply in leagues that turn them on.</p>`;
+  } catch (e) { if (n === LG_ROUTE_N) $('pxUo').innerHTML = errBox(e, 'the upset tracker'); }
+}
+
+// =============== WEEKLY RECAPS ===============
+async function pxRecaps(lg, m) {
+  const n = LG_ROUTE_N; m.innerHTML = SKEL; if (!await pxGate(m, lg, false)) return; const a = pxArgs(); const sel = await pxSel(lg);
+  const season = +a[0] || sel.season; const wk = +a[1] || 0;
+  if (!wk) { try { const r = await pxApi(`/recaps?league=${lg}&season=${season}`); if (n !== LG_ROUTE_N) return; const ready = new Set(r.ready);
+      m.innerHTML = `${pxHead(lg)}<div class="row"><select id="pxRy" style="width:auto">${[...new Set([sel.season, ...r.seasons.map(s => s.season), sel.season - 1])].sort((x, y) => y - x).map(y => `<option ${y === season ? 'selected' : ''}>${y}</option>`).join('')}</select><span class="note">Recaps are written once every game of the week is final.</span></div>
+       ${r.weeks.map(w => `<a class="card pxrw" href="${ready.has(w.wk) || w.done === w.n ? pxH(lg, 'precap', season, w.wk) : 'javascript:void 0'}"><span><b>${esc(w.label || 'Week ' + w.wk % 100)}</b><div class="note">${w.n ? `${w.done}/${w.n} games final` : 'No games loaded yet'}</div></span><span class="note">${ready.has(w.wk) ? '<b class="good">Recap ready ›</b>' : w.n && w.done === w.n ? 'Finalizing ›' : 'In progress'}</span></a>`).join('') || '<p class="mut">No weeks yet this season.</p>'}`;
+      pxBindHead(lg); $('pxRy').onchange = e => location.hash = pxH(lg, 'precap', e.target.value); } catch (e) { m.innerHTML = pxHead(lg) + errBox(e, 'recaps'); } return; }
+  try { const R = await pxApi(`/recap?league=${lg}&season=${season}&wk=${wk}`); if (n !== LG_ROUTE_N) return;
+    if (R.status !== 'ready') { m.innerHTML = `${pxHead(lg)}<div class="card"><h2 style="margin-top:0">Recap not ready yet</h2><p class="note">${R.status === 'empty' ? 'No games found for this week.' : R.pending ? `${R.total - R.pending} of ${R.total} games are final. The recap is written once every game has an official final result.` : `All games are final. The recap is published ${R.readyAt ? 'at ' + esc(fmtTime(R.readyAt)) : 'shortly'}, after a short window for scoring corrections.`}</p><a class="chip" href="${pxH(lg, 'precap', season)}">All weeks</a></div>`; pxBindHead(lg); return; }
+    LS.set('px:seenRecap:' + lg, Math.max(LS.get('px:seenRecap:' + lg, 0), season * 1000 + wk));
+    const nm = x => x ? (x.name ? `${pxAv({ avatar: x.av?.[0], color: x.av?.[1], username: x.name }, 22)} <b>${esc(x.name)}</b>${x.me ? ' (you)' : ''}` : '<span class="mut">a private player</span>') : '—'; const M = R.mine; const g = id => R.games.find(x => x.g.id === id)?.g;
+    const pickTxt = (b, good) => { if (!b) return '—'; const G = g(b.gid); if (!G) return '—'; return `${esc(pxTeamName(G.away, lg))} @ ${esc(pxTeamName(G.home, lg))}${b.p != null ? ` <span class="note">(${pc(b.p, 0)} market)</span>` : ''}`; };
+    const hl = (ico, label, val) => `<div class="pxhl"><div style="font-size:22px">${ico}</div><div class="note">${label}</div><div>${val}</div></div>`;
+    m.innerHTML = `${pxHead(lg)}<div class="pxhero"><div class="note" style="color:#fff9">${lg === 'cfb' ? 'College football' : 'NFL'} · ${season}</div><h2 style="margin:2px 0;color:#fff">${esc(R.label || 'Week ' + wk % 100)} recap</h2><div style="display:flex;gap:18px;flex-wrap:wrap;color:#fff"><span><b style="font-size:24px">${R.players}</b> players</span><span><b style="font-size:24px">${pc(R.community.pct, 0)}</b> community accuracy</span><span><b style="font-size:24px">${R.perfect.length}</b> perfect week${R.perfect.length === 1 ? '' : 's'}</span></div></div>
+     ${M ? `<div class="card" style="border-color:var(--acc)"><h3 style="margin-top:0">Your week</h3><div class="kpis"><div class="kpi"><span>Record</span><b>${M.w}-${M.l}${M.p ? '-' + M.p : ''}</b></div><div class="kpi"><span>Win %</span><b>${pc(M.pct, 0)}</b></div><div class="kpi"><span>Points</span><b>${M.pts}</b></div><div class="kpi"><span>Community rank</span><b>#${M.rank}<span class="note"> of ${R.players}</span></b></div></div>
+       <div class="note" style="margin-top:8px;line-height:1.6">${M.seasonRank ? `Season rank: <b style="color:var(--ink)">#${M.seasonRank}</b>${M.prevSeasonRank ? ` (${M.prevSeasonRank > M.seasonRank ? '▲' + (M.prevSeasonRank - M.seasonRank) : M.prevSeasonRank < M.seasonRank ? '▼' + (M.seasonRank - M.prevSeasonRank) : 'no change'})` : ''}<br>` : ''}
+        ${(R.leagueRanks || []).map(x => `${esc(x.name)}: <b style="color:var(--ink)">#${x.rank || '—'}</b> of ${x.of} this week`).join('<br>')}${R.leagueRanks?.length ? '<br>' : ''}
+        Best call: ${pickTxt(M.best)}<br>Toughest miss: ${pickTxt(M.worst)}<br>Streak: ${M.streak ? (M.streak.t === 'w' ? '🔥 ' : '') + M.streak.t.toUpperCase() + M.streak.n : '—'}${M.perfect ? ' · 🎯 perfect week!' : ''}<br>
+        ${R.repChange ? `Rating: ${R.repChange.before} → <b style="color:var(--ink)">${R.repChange.after}</b> (${R.repChange.after - R.repChange.before >= 0 ? '+' : ''}${R.repChange.after - R.repChange.before}) · ${esc(R.repChange.tier)}<br>` : ''}
+        ${R.prevWeek ? `Last week (${esc(R.prevWeek.label || '')}): ${R.prevWeek.w}-${R.prevWeek.l}, ${R.prevWeek.pts} pts, #${R.prevWeek.rank} — ${M.pts > R.prevWeek.pts ? 'better this week ▲' : M.pts < R.prevWeek.pts ? 'down from last week ▼' : 'same as last week'}` : ''}</div>
+       <div class="row" style="margin-top:8px"><button class="sm" id="pxShW">Share my week</button><button class="sm" id="pxShB">Share my rank</button><a class="chip" href="${pxH(lg, 'pcompare')}">Compare with a friend</a></div></div>` : (PX.tok ? '<div class="card"><p class="note">You didn’t have graded picks this week.</p></div>' : '')}
+     <div class="pxhls">${hl('🏅', 'Best performer', nm(R.best))}${hl('🧊', 'Toughest week', nm(R.worst))}${hl('📈', 'Biggest climb', R.jump ? nm(R.jump) + ` <span class="good">▲${R.jump.d}</span>` : '—')}${hl('🔥', 'Longest win streak', R.hotStreak ? nm(R.hotStreak) + ` · ${R.hotStreak.n}` : '—')}${hl('🥶', 'Longest losing streak', R.coldStreak ? nm(R.coldStreak) + ` · ${R.coldStreak.n}` : '—')}${hl('🐺', 'Biggest upset call', R.bigUpset ? nm(R.bigUpset) + ` <span class="note">${pc(R.bigUpset.p, 0)}</span>` : '—')}${hl('🪓', 'Best underdog picker', R.dogBest ? nm(R.dogBest) + ` · ${R.dogBest.dogW}/${R.dogBest.dogN}` : '—')}${hl('🤝', 'Closest race', R.closest ? R.closest.map(nm).join(' vs ') : '—')}${hl('✅', 'Most-picked winner', R.mostWin ? `${pxTeamLogo(R.mostWin, lg, 20)} ${esc(R.mostWin.abbr)} <span class="note">${R.mostWin.n} picks</span>` : '—')}${hl('❌', 'Most-picked loser', R.mostLose ? `${pxTeamLogo(R.mostLose, lg, 20)} ${esc(R.mostLose.abbr)} <span class="note">${R.mostLose.n} picks</span>` : '—')}</div>
+     ${R.perfect.length ? `<div class="card"><b>🎯 Perfect weeks:</b> ${R.perfect.map(nm).join(', ')}</div>` : ''}
+     <div class="card"><h3 style="margin-top:0">Week leaderboard</h3>${R.board.slice(0, 15).map(b => `<div class="game ${b.me ? 'pxme' : ''}"><span>${b.rank}. ${nm(b)}</span><span>${b.w}-${b.l}${b.p ? '-' + b.p : ''} · <b>${b.pts}</b></span></div>`).join('')}${R.board.length > 15 ? `<p class="note">+${R.board.length - 15} more</p>` : ''}</div>
+     <div class="card"><h3 style="margin-top:0">Every game</h3>${R.games.map(x => { const G = x.g; const w = G.winner === 'home' || G.winner === 'away' ? G.winner : null; return `<div class="game"><span>${pxTeamLogo(G.away, lg, 18)} ${esc(pxTeamName(G.away, lg))} ${G.away.score ?? ''} @ ${pxTeamLogo(G.home, lg, 18)} ${esc(pxTeamName(G.home, lg))} ${G.home.score ?? ''}${x.upset ? ' <span class="badge" style="background:#ffb02033;color:var(--warn)">UPSET</span>' : ''}${G.void ? ' <span class="note">canceled</span>' : ''}</span><span class="note">${x.n ? `${pc(x.correctPct, 0)} right · ${x.n}` : 'no picks'}</span></div>`; }).join('')}</div>
+     <p class="note">Built from official ESPN finals ${esc(fmtTime(R.created))}. Private players are counted but not named.</p>`;
+    pxBindHead(lg);
+    if ($('pxShW')) $('pxShW').onclick = () => pxShare(`🏈 ${R.label || 'Week ' + wk % 100} (${lg === 'cfb' ? 'college' : 'NFL'}): I went ${M.w}-${M.l}${M.p ? '-' + M.p : ''} (${pc(M.pct, 0)}), ${M.pts} pts — #${M.rank} of ${R.players} on Gridiron Lab Pick’em${M.perfect ? ' 🎯 PERFECT WEEK' : ''}`, 'My week');
+    if ($('pxShB')) $('pxShB').onclick = () => pxShare(`I’m #${M.seasonRank || M.rank} on the ${season} ${lg === 'cfb' ? 'college' : 'NFL'} Pick’em leaderboard on Gridiron Lab${M.streak?.t === 'w' && M.streak.n >= 3 ? ` with a ${M.streak.n}-pick win streak 🔥` : ''}.`, 'Leaderboard');
+  } catch (e) { if (n === LG_ROUTE_N) m.innerHTML = pxHead(lg) + errBox(e, 'this recap'); }
+}
+
+// =============== PROFILE (overview · reputation · achievements · history · settings) ===============
+async function pxProfile(lg, m) {
+  const n = LG_ROUTE_N; m.innerHTML = SKEL; const who = decodeURIComponent(pxArgs()[0] || '');
+  if (!who) { if (!await pxGate(m, lg, true)) return; } else if (!await pxGate(m, lg, false)) return;
+  const name = who || PX.user.username; const own = !!PX.user && name.toLowerCase() === PX.user.username.toLowerCase(); const tab = (own ? LS.get('px:ptab', 'overview') : (PX.ptabOther || 'overview'));
+  const sel = await pxSel(lg).catch(() => ({ season: NOW.year }));
+  let P; try { P = await pxApi(`/user?u=${encodeURIComponent(name)}&league=${lg}&season=${sel.season}`); } catch (e) { if (n === LG_ROUTE_N) m.innerHTML = pxHead(lg) + errBox(e, 'this profile'); return; } if (n !== LG_ROUTE_N) return;
+  const u = P.user; const favN = u.fav_nfl, favC = u.fav_cfb ? CFB.T?.[u.fav_cfb] : null;
+  m.innerHTML = `${pxHead(lg)}<div class="card pxprof"><div style="display:flex;gap:12px;align-items:center">${pxAv(u, 64)}<div style="flex:1;min-width:0"><h2 style="margin:0">${esc(u.username)}${P.rep ? ` <span class="pxtier pxt-${esc(P.rep.tier)}">${esc(P.rep.tier)}</span>` : ''}</h2><div class="note">${P.private ? 'Private profile' : esc(u.bio || '')}</div>
+     <div style="display:flex;gap:8px;align-items:center;margin-top:4px">${favN ? `<span title="Favorite NFL team">${logo(favN)}<b>${esc(favN)}</b></span>` : ''}${favC ? `<span title="Favorite college team">${cfbLogo(favC)}<b>${esc(favC.short || favC.abbr)}</b></span>` : u.fav_cfb ? `<span class="note">College team #${esc(u.fav_cfb)}</span>` : ''}</div></div></div>
+     ${!own && PX.tok && !P.private ? `<div class="row" style="margin-top:8px"><button class="sm ${P.following ? '' : 'pri'}" id="pxFol">${P.following ? 'Following ✓' : 'Follow'}</button><a class="chip" href="${pxH(lg, 'pcompare', encodeURIComponent(PX.user.username), encodeURIComponent(u.username))}">Compare with me</a></div>` : ''}</div>
+   ${P.private ? '<div class="card"><p class="note">This player keeps their profile private. Join a league with them to see their picks and stats.</p></div>' : `<div class="scroll" style="display:flex;gap:6px;margin:8px 0">${[['overview', 'Overview'], ['rep', 'Reputation'], ['ach', 'Achievements'], ['hist', 'Pick history'], ...(own ? [['set', 'Settings']] : [])].map(([k, l]) => `<button data-pt="${k}" class="chip ${tab === k ? 'on' : ''}" style="flex:none">${l}</button>`).join('')}</div><div id="pxPo"></div>`}`;
+  pxBindHead(lg); if (P.private) return;
+  m.querySelectorAll('[data-pt]').forEach(b => b.onclick = () => { if (own) LS.set('px:ptab', b.dataset.pt); else PX.ptabOther = b.dataset.pt; pxProfile(lg, m); });
+  if ($('pxFol')) $('pxFol').onclick = async () => { try { await pxApi('/follow', { method: 'POST', body: { username: u.username, on: !P.following } }); PX.me = null; pxProfile(lg, m); } catch (e) { toast(e.message); } };
+  const el = $('pxPo'); const S = P.stats;
+  if (tab === 'overview') {
+    const weeks = S ? Object.values(S.weeks).filter(W => W.w + W.l > 0).sort((a, b) => a.wk - b.wk) : []; const maxN = Math.max(1, ...weeks.map(W => W.w + W.l));
+    el.innerHTML = `<div class="kpis"><div class="kpi"><span>${P.season} record</span><b>${S ? pxRec(S) : '0-0'}</b></div><div class="kpi"><span>Win %</span><b>${pc(S?.pct, 1)}</b></div><div class="kpi"><span>Points</span><b>${S?.total ?? 0}</b></div><div class="kpi"><span>Correct / wrong</span><b><span class="good">${S?.w || 0}</span> / <span class="bad">${S?.l || 0}</span></b></div><div class="kpi"><span>Current streak</span><b>${S?.streak ? S.streak.t.toUpperCase() + S.streak.n : '—'}</b></div><div class="kpi"><span>Longest win streak</span><b>${S?.bestStreak || 0}</b></div></div>
+     <div class="card"><h3 style="margin-top:0">Weekly performance</h3>${weeks.length ? `<div class="pxbars">${weeks.map(W => `<div title="Week ${W.wk % 100}: ${W.w}-${W.l}"><i style="height:${W.w / maxN * 100}%;background:var(--good)"></i><i style="height:${W.l / maxN * 100}%;background:var(--bad)"></i><span>${W.wk % 100}</span></div>`).join('')}</div>` : '<p class="note">No graded weeks yet.</p>'}${S?.bestWeek ? `<p class="note">Best week: Week ${S.bestWeek.wk % 100}, ${S.bestWeek.w}-${S.bestWeek.l}.</p>` : ''}</div>
+     <div class="card"><h3 style="margin-top:0">Season by season</h3>${P.seasons.map(s => `<div class="game"><span>${s.season}</span><span>${s.w}-${s.l} · ${pc(s.w + s.l ? s.w / (s.w + s.l) : null, 0)}</span></div>`).join('') || '<p class="note">No seasons yet.</p>'}</div>
+     ${own ? '<div id="pxFavTeams"></div>' : ''}<div id="pxAct"></div>`;
+    if (own) { pxFavTeams(lg, $('pxFavTeams')); pxActivity(lg, $('pxAct')); }
+  } else if (tab === 'rep') pxRepTab(lg, el, u.username);
+  else if (tab === 'ach') { const got = {}; P.achievements.forEach(a => { (got[a.ak] = got[a.ak] || []).push(a); });
+    el.innerHTML = `<div class="pxach">${Object.entries(PX_ACH).map(([k, [ico, nm, d]]) => { const g = got[k] || []; const mine = g.filter(a => a.league === lg); return `<div class="pxachi ${g.length ? 'on' : ''}"><div style="font-size:28px">${ico}</div><b>${esc(nm)}</b><div class="note">${esc(d)}</div>${g.length ? `<div class="note good">${mine.length ? 'Earned' : 'Earned in ' + (lg === 'nfl' ? 'college' : 'NFL')}${g.length > 1 ? ' ×' + g.length : ''} · ${esc(new Date(Math.max(...g.map(a => a.earned))).toLocaleDateString())}</div>` : '<div class="note">Not yet</div>'}</div>`; }).join('')}</div><p class="note">Achievements are awarded automatically from verified results, once each.</p>`; }
+  else if (tab === 'hist') pxHistTab(lg, el, u.username, own, sel);
+  else if (tab === 'set') pxSettingsTab(lg, el, u);
+}
+async function pxActivity(lg, el) {
+  if (!el || !PX.tok) return; try { const r = await pxApi('/activity?league=' + lg); if (!el.isConnected) return;
+    el.innerHTML = `<div class="card"><h3 style="margin-top:0">Recent activity</h3>${r.items.map(x => `<div class="game"><span>${x.kind === 'recap' ? `📊 <a href="${pxH(lg, 'precap', x.season, x.wk)}">${esc(x.label || 'Week ' + x.wk % 100)} results are final</a>${x.mine ? ` — you went ${x.mine.w}-${x.mine.l} (#${x.mine.rank} of ${x.mine.of})` : ''}` : x.kind === 'submitted' ? `${pxUser(x, lg)} submitted ${x.n} pick${x.n === 1 ? '' : 's'} for Week ${x.wk % 100}` : x.kind === 'achievement' ? `🏅 You earned <b>${esc(x.name)}</b>` : `${x.kind === 'announce' ? '📣' : '👥'} <a href="${pxH(lg, 'pleagues', x.code)}">${esc(x.league)}</a>: ${esc(x.body)}`}</span><span class="note">${ago(x.t)}</span></div>`).join('') || '<p class="note">Nothing yet. Follow players and join leagues to fill this up.</p>'}</div>`; } catch (e) {}
+}
+async function pxRepTab(lg, el, username) {
+  el.innerHTML = '<div class="sk"></div>'; try { const r = await pxApi(`/rating?league=${lg}&u=${encodeURIComponent(username)}`); if (!el.isConnected) return;
+    const H = r.history; const pts = H.length > 1 ? (() => { const lo = Math.min(...H.map(h => h.rating), 990), hi = Math.max(...H.map(h => h.rating), 1010); return H.map((h, i) => `${(i / (H.length - 1) * 300).toFixed(1)},${(90 - (h.rating - lo) / (hi - lo) * 80).toFixed(1)}`).join(' '); })() : '';
+    const tierIdx = r.tiers.findIndex(t => t.name === r.tier); const next = tierIdx > 0 ? r.tiers[tierIdx - 1] : null;
+    el.innerHTML = `<div class="card pxrep"><div style="display:flex;align-items:center;gap:14px"><div style="font-size:40px;font-weight:850">${r.rating}</div><div><span class="pxtier pxt-${esc(r.tier)}">${esc(r.tier)}</span><div class="note">${lg === 'cfb' ? 'College' : 'NFL'} rating · ${r.n} graded pick${r.n === 1 ? '' : 's'}</div></div></div>
+      ${next ? `<p class="note">Next tier: <b>${esc(next.name)}</b> at ${next.min} with ${next.picks}+ graded picks.</p>` : '<p class="note">Top tier.</p>'}
+      ${pts ? `<svg viewBox="0 0 300 95" style="width:100%;height:110px;margin-top:6px" aria-label="Rating over time"><line x1="0" x2="300" y1="${90 - 0.5 * 80}" y2="${90 - 0.5 * 80}" stroke="var(--line2)" stroke-dasharray="3 3"/><polyline points="${pts}" fill="none" stroke="var(--acc)" stroke-width="2.5" stroke-linejoin="round"/></svg><div class="note">Rating after each week (${H.length} weeks)</div>` : '<p class="note">The rating history chart appears after two graded weeks.</p>'}</div>
+     <div class="kpis"><div class="kpi"><span>Season win %</span><b>${pc(r.mySeasonPct, 1)}</b></div><div class="kpi"><span>Community average</span><b>${pc(r.community.pct, 1)}</b><div class="note">${r.community.players} player${r.community.players === 1 ? '' : 's'} with 25+ picks</div></div><div class="kpi"><span>vs betting market</span><b>${r.vsMarket ? (r.vsMarket.actual - r.vsMarket.expected >= 0 ? '+' : '') + ((r.vsMarket.actual - r.vsMarket.expected) * 100).toFixed(1) + ' pts' : '—'}</b><div class="note">${r.vsMarket ? `${pc(r.vsMarket.actual, 0)} actual vs ${pc(r.vsMarket.expected, 0)} expected on ${r.vsMarket.n} picks with odds` : 'no picks with odds yet'}</div></div><div class="kpi"><span>Streak</span><b>${r.streak ? r.streak.t.toUpperCase() + r.streak.n : '—'}</b><div class="note">longest this season: ${r.bestStreak}</div></div></div>
+     <div class="card"><h3 style="margin-top:0">Recent form</h3>${r.trend.map(t => `<div class="game"><span>Last ${t.n} weeks</span><span>${t.enough ? `<b>${pc(t.pct, 1)}</b> <span class="note">on ${t.picks} picks</span>` : '<span class="note">not enough weeks yet</span>'}</span></div>`).join('')}</div>
+     <div class="card"><h3 style="margin-top:0">Strongest &amp; weakest</h3>${r.categories.length ? r.categories.map((c, i) => `<div class="game"><span>${i < 2 && c.vsExp > 0 ? '💪 ' : i >= r.categories.length - 2 && c.vsExp < 0 ? '⚠️ ' : ''}${esc(c.k)}</span><span><b>${pc(c.pct, 0)}</b> <span class="note">${c.w}/${c.n} · ${c.vsExp >= 0 ? '+' : ''}${(c.vsExp * 100).toFixed(1)} vs expected</span></span></div>`).join('') : '<p class="note">Categories appear once there are 8+ graded picks in them.</p>'}</div>
+     <details class="card"><summary>How the rating works</summary><p class="note">Every graded pick is compared with what was expected: the sportsbook’s implied chance for the team you picked when a pregame line exists, otherwise ${pc(r.method.noOdds, 0)} (a typical picker’s hit rate). Beating expectations raises the rating; picking only heavy favorites doesn’t. Recent weeks count more (half-life ${r.method.halfLifeWeeks} weeks) and earlier seasons count half. The total is divided by your picks plus ${r.method.K}, so a hot week with only a few picks can’t carry anyone to the top. Tiers also need a minimum number of graded picks: ${r.tiers.filter(t => t.min != null && t.min > 0).map(t => `${t.name} ${t.min}+ & ${t.picks} picks`).join(', ')}. NFL and college ratings are separate and don’t affect league points. Unsubmitted, removed and canceled picks never count.</p></details>`;
+  } catch (e) { el.innerHTML = errBox(e, 'the rating'); }
+}
+async function pxHistTab(lg, el, username, own, sel) {
+  const season = PX.histSeason || sel.season; el.innerHTML = '<div class="sk"></div>';
+  try { const r = own ? await pxApi(`/mypicks?league=${lg}&season=${season}`) : await pxApi(`/userpicks?u=${encodeURIComponent(username)}&league=${lg}&season=${season}`); if (!el.isConnected) return;
+    const by = {}; r.picks.forEach(p => (by[p.wk] = by[p.wk] || []).push(p)); const wks = Object.keys(by).map(Number).sort((a, b) => b - a);
+    el.innerHTML = `<div class="row"><select id="pxHy" style="width:auto">${[sel.season, sel.season - 1, sel.season - 2].map(y => `<option ${y === season ? 'selected' : ''}>${y}</option>`).join('')}</select>${r.hidden ? `<span class="note">${r.hidden} upcoming pick${r.hidden === 1 ? '' : 's'} hidden until kickoff</span>` : ''}</div>
+     ${wks.map(wk => { const L = by[wk]; const w = L.filter(p => p.result === 'w').length, l = L.filter(p => p.result === 'l').length; return `<details class="card" ${wk === wks[0] ? 'open' : ''}><summary><b>Week ${wk % 100}${Math.floor(wk / 100) === 3 ? ' (postseason)' : ''}</b> <span class="note">${w}-${l}${L.some(p => p.result == null) ? ' · in progress' : ''}</span></summary>
+       ${L.map(p => { const t = p.game[p.side]; const o = p.game[p.side === 'home' ? 'away' : 'home']; return `<div class="game"><span>${pxTeamLogo(t, lg, 20)} <b>${esc(pxTeamName(t, lg))}</b> <span class="note">${p.side === 'home' ? 'vs' : '@'} ${esc(pxTeamName(o, lg))}${p.mkt != null && p.mkt < .5 ? ' · underdog' : ''}</span></span><span class="${p.result === 'w' ? 'good' : p.result === 'l' ? 'bad' : 'mut'}">${p.result === 'w' ? '✓' : p.result === 'l' ? '✗' : p.result === 'p' ? 'push' : p.result === 'v' ? 'void' : p.game.locked ? 'locked' : 'pending'}${p.game.final ? ` <span class="note">${p.game.away.score}–${p.game.home.score}</span>` : ''}</span></div>`; }).join('')}</details>`; }).join('') || '<p class="mut">No picks this season.</p>'}
+     <p class="note">Your original pick is kept after each game. Picks can’t be changed once a game kicks off.</p>`;
+    $('pxHy').onchange = e => { PX.histSeason = +e.target.value; pxHistTab(lg, el, username, own, sel); };
+  } catch (e) { el.innerHTML = errBox(e, 'pick history'); }
+}
+async function pxSettingsTab(lg, el, u) {
+  await cfbTeams().catch(() => {}); const cfbList = Object.values(CFB.T || {}).filter(t => t.name).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  el.innerHTML = `<div class="card"><h3 style="margin-top:0">Profile</h3><label class="note">Username</label><input id="psUn" value="${esc(u.username)}" maxlength="20" autocapitalize="off" style="width:100%">
+    <label class="note" style="display:block;margin-top:8px">Bio</label><input id="psBio" value="${esc(u.bio || '')}" maxlength="140" style="width:100%">
+    <label class="note" style="display:block;margin-top:8px">Favorite NFL team</label>${teamSel('psN', u.fav_nfl || '', 'None')}
+    <label class="note" style="display:block;margin-top:8px">Favorite college team</label><select id="psC" style="width:100%"><option value="">None</option>${cfbList.map(t => `<option value="${esc(t.id)}" ${String(u.fav_cfb) === String(t.id) ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select>
+    <label class="note" style="display:block;margin-top:8px">Avatar</label><div class="pxavs">${PX_AVATARS.map(a => `<button class="chip ${u.avatar === a ? 'on' : ''}" data-av="${a}">${a}</button>`).join('')}</div>
+    <div class="pxavs">${PX_COLORS.map(c => `<button class="pxcol ${u.color === c ? 'on' : ''}" data-col="${c}" style="background:${c}" aria-label="Color ${c}"></button>`).join('')}</div>
+    <label class="row note" style="gap:6px;margin-top:8px"><input type="checkbox" id="psPub" ${u.public ? 'checked' : ''} style="min-height:auto;width:22px;height:22px"> Public profile — appear in search, leaderboards and community picks (picks still hidden until kickoff)</label>
+    <button class="pri" id="psSave" style="width:100%;margin-top:10px">Save profile</button></div>
+   <div class="card"><h3 style="margin-top:0">Password</h3><input id="psOld" type="password" autocomplete="current-password" placeholder="Current password" style="width:100%"><input id="psNew" type="password" autocomplete="new-password" placeholder="New password (8+ characters)" style="width:100%;margin-top:6px"><button class="sm" id="psPw" style="margin-top:6px">Change password</button><p class="note">Changing your password signs out your other devices.</p></div>
+   ${LGS.prof ? `<div class="card"><h3 style="margin-top:0">Old synced picks</h3><p class="note">This phone has an older sync key. Move its NFL and college picks and leagues into your account (picks on games that already kicked off move only if the old record shows they were made before kickoff).</p><button class="sm pri" id="psImp">Move my old synced picks</button><p class="note" id="psImpOut"></p></div>` : ''}
+   <div class="card"><h3 style="margin-top:0">Sessions</h3><div class="row"><button class="sm" id="psOut">Sign out</button><button class="sm" id="psOutAll">Sign out everywhere</button></div></div>
+   <details class="card"><summary class="bad">Delete account</summary><p class="note">Deletes your account, picks, achievements and league memberships. Leagues you own pass to their longest-standing member. This can’t be undone.</p><input id="psDel" type="password" placeholder="Password to confirm" style="width:100%"><button class="sm" id="psDelGo" style="margin-top:6px;color:var(--bad)">Delete my account</button></details>`;
+  let av = u.avatar, col = u.color;
+  el.querySelectorAll('[data-av]').forEach(b => b.onclick = () => { av = b.dataset.av; el.querySelectorAll('[data-av]').forEach(x => x.classList.toggle('on', x === b)); });
+  el.querySelectorAll('[data-col]').forEach(b => b.onclick = () => { col = b.dataset.col; el.querySelectorAll('[data-col]').forEach(x => x.classList.toggle('on', x === b)); });
+  $('psSave').onclick = async () => { try { const r = await pxApi('/me', { method: 'PUT', body: { username: $('psUn').value.trim(), bio: $('psBio').value, fav_nfl: $('psN').value || '', fav_cfb: $('psC').value || '', avatar: av, color: col, public: $('psPub').checked } }); PX.user = r.user; LS.set('px:user', r.user); pxApplyFavs(r.user); if (!r.user.fav_cfb) LS.set('cfb:myteam', ''); toast('Profile saved'); glRoute(); } catch (e) { toast(e.message, 4000); } };
+  $('psPw').onclick = async () => { try { await pxApi('/password', { method: 'POST', body: { old: $('psOld').value, new: $('psNew').value } }); toast('Password changed'); $('psOld').value = $('psNew').value = ''; } catch (e) { toast(e.message, 4000); } };
+  $('psOut').onclick = async () => { await pxApi('/logout', { method: 'POST' }).catch(() => {}); pxSignedOut(); toast('Signed out'); glRoute(); };
+  $('psOutAll').onclick = async () => { await pxApi('/logout-all', { method: 'POST' }).catch(() => {}); pxSignedOut(); toast('Signed out on every device'); glRoute(); };
+  $('psDelGo').onclick = async () => { if (!confirm('Delete your account and every pick permanently?')) return; try { await pxApi('/me', { method: 'DELETE', body: { password: $('psDel').value } }); pxSignedOut(); toast('Account deleted'); glRoute(); } catch (e) { toast(e.message, 4000); } };
+  if ($('psImp')) $('psImp').onclick = async () => { const out = $('psImpOut'); $('psImp').disabled = true; let added = 0, skipped = 0, leagues = 0;
+    try { for (const L of ['nfl', 'cfb']) { const c = await pxCal(L); const wks = (c.weeks || []).filter(w => !w.start || w.start < Date.now() + 21 * 864e5).map(w => w.wk);
+        for (let i = 0; i < wks.length; i += 6) { out.textContent = `Moving ${L === 'nfl' ? 'NFL' : 'college'} picks… ${Math.min(i + 6, wks.length)}/${wks.length} weeks`; const r = await pxApi('/import', { method: 'POST', body: { id: LGS.prof.id, secret: LGS.prof.secret, league: L, season: c.season, weeks: wks.slice(i, i + 6) }, timeout: 60000 }); added += r.added; skipped += r.skipped; leagues += r.leagues; } }
+      LS.set('px:imported:' + LGS.prof.id, true); out.innerHTML = `<b class="good">Done.</b> Moved ${added} pick${added === 1 ? '' : 's'} and ${leagues} league${leagues === 1 ? '' : 's'}.${skipped ? ` ${skipped} locked pick${skipped === 1 ? ' was' : 's were'} skipped because the old record couldn’t prove ${skipped === 1 ? 'it was' : 'they were'} made before kickoff.` : ''}`; PX.wkData = {}; }
+    catch (e) { out.innerHTML = `<span class="bad">${esc(e.message)}</span>`; $('psImp').disabled = false; } };
+}
+
+// =============== LEAGUES ===============
+async function pxLeagues(lg, m) {
+  const n = LG_ROUTE_N; m.innerHTML = SKEL; const a = pxArgs();
+  if (a[0] === 'join' && a[1]) { if (!await pxGate(m, lg, true)) return; try { await pxApi('/league/join', { method: 'POST', body: { code: a[1] } }); toast('You’re in!'); } catch (e) { toast(e.message, 4000); } location.replace(pxH(lg, 'pleagues', a[1].toUpperCase())); return; }
+  if (!await pxGate(m, lg, true)) return; if (a[0]) return pxLeague(lg, m, a[0].toUpperCase());
+  try { const [mine, inv] = await Promise.all([pxApi('/leagues'), pxApi('/invites').catch(() => ({ invites: [] }))]); if (n !== LG_ROUTE_N) return;
+    m.innerHTML = `${pxHead(lg)}${inv.invites.map(i => `<div class="na">📨 <b>${esc(i.from)}</b> invited you to <b>${esc(i.name)}</b> <button class="sm pri" data-ij="${esc(i.code)}">Join</button></div>`).join('')}
+     <h2>Your leagues</h2>${mine.leagues.map(L => `<a class="card pxlc" href="${pxH(lg, 'pleagues', L.code)}"><span class="pxll" style="background:${esc(L.color || '#e0a526')}">${esc(L.logo || '🏆')}</span><span style="flex:1;min-width:0"><b>${esc(L.name)}</b><div class="note">${L.kind === 'both' ? 'NFL + college' : L.kind === 'cfb' ? 'College' : 'NFL'} · ${L.members} member${L.members === 1 ? '' : 's'}${L.owner ? ' · you own it' : ''}${L.public ? ' · public' : ''}</div></span><span class="note">›</span></a>`).join('') || '<div class="card"><p class="note">You’re not in any leagues yet. Create one for your friends or join with an invite code.</p></div>'}
+     <div class="card"><h3 style="margin-top:0">Join with a code</h3><div class="row"><input id="plCode" maxlength="6" placeholder="6-character code" style="flex:1;text-transform:uppercase" autocapitalize="characters"><button class="pri sm" id="plJoin">Join</button></div></div>
+     <details class="card"><summary><b>Create a league</b></summary><label class="note">Name</label><input id="plN" maxlength="40" style="width:100%" placeholder="e.g. Sunday Crew">
+      <label class="note" style="display:block;margin-top:6px">Description</label><input id="plD" maxlength="280" style="width:100%" placeholder="Optional">
+      <label class="note" style="display:block;margin-top:6px">Games</label><div class="seg" id="plK"><button data-k="nfl" class="${lg === 'nfl' ? 'on' : ''}">NFL</button><button data-k="cfb" class="${lg === 'cfb' ? 'on' : ''}">College</button><button data-k="both">Both</button></div>
+      <label class="note">Logo</label><div class="pxavs">${['🏆', '🏈', '👑', '🔥', '⚡', '🦅', '🐺', '🍺', '🎯', '💰', '🧢', '⭐'].map((x, i) => `<button class="chip ${i === 0 ? 'on' : ''}" data-lo="${x}">${x}</button>`).join('')}</div>
+      <div class="pxavs">${PX_COLORS.map((c, i) => `<button class="pxcol ${i === 1 ? 'on' : ''}" data-lc="${c}" style="background:${c}"></button>`).join('')}</div>
+      <h3>Scoring</h3><div class="row"><label class="note">Points per correct pick <select id="plP" style="width:auto">${[1, 2, 3, 5].map(x => `<option>${x}</option>`).join('')}</select></label></div>
+      <div class="row"><label class="note">Bonus per correct underdog <select id="plU" style="width:auto">${[0, 1, 2, 3].map(x => `<option>${x}</option>`).join('')}</select></label></div>
+      <div class="row"><label class="note">Perfect-week bonus <select id="plB" style="width:auto">${[0, 3, 5, 10].map(x => `<option>${x}</option>`).join('')}</select></label></div>
+      <label class="row note" style="gap:6px"><input type="checkbox" id="plPub" style="min-height:auto;width:22px;height:22px"> Public — anyone can find and join it</label>
+      <button class="pri" id="plGo" style="width:100%;margin-top:8px">Create league</button><p class="note">Underdog bonuses use sportsbook lines from ESPN; games without a line never get a bonus.</p></details>
+     <div class="card"><h3 style="margin-top:0">Discover public leagues</h3><input id="plQ" placeholder="Search by name" style="width:100%"><div id="plPub2"></div></div>`;
+    pxBindHead(lg); let kind = lg, lo = '🏆', lc = PX_COLORS[1];
+    m.querySelectorAll('[data-ij]').forEach(b => b.onclick = async () => { try { await pxApi('/league/join', { method: 'POST', body: { code: b.dataset.ij } }); location.hash = pxH(lg, 'pleagues', b.dataset.ij); } catch (e) { toast(e.message); } });
+    m.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { kind = b.dataset.k; m.querySelectorAll('[data-k]').forEach(x => x.classList.toggle('on', x === b)); });
+    m.querySelectorAll('[data-lo]').forEach(b => b.onclick = () => { lo = b.dataset.lo; m.querySelectorAll('[data-lo]').forEach(x => x.classList.toggle('on', x === b)); });
+    m.querySelectorAll('[data-lc]').forEach(b => b.onclick = () => { lc = b.dataset.lc; m.querySelectorAll('[data-lc]').forEach(x => x.classList.toggle('on', x === b)); });
+    $('plJoin').onclick = async () => { const c = $('plCode').value.trim().toUpperCase(); try { await pxApi('/league/join', { method: 'POST', body: { code: c } }); location.hash = pxH(lg, 'pleagues', c); } catch (e) { toast(e.message, 4000); } };
+    $('plGo').onclick = async () => { try { const r = await pxApi('/league', { method: 'POST', body: { name: $('plN').value, descr: $('plD').value, kind, logo: lo, color: lc, pts: +$('plP').value, upset_bonus: +$('plU').value, perfect_bonus: +$('plB').value, public: $('plPub').checked } }); PX.me = null; location.hash = pxH(lg, 'pleagues', r.code); } catch (e) { toast(e.message, 4000); } };
+    const pub = async () => { try { const r = await pxApi('/leagues/public?q=' + encodeURIComponent($('plQ').value.trim())); $('plPub2').innerHTML = r.leagues.map(L => `<a class="game" href="${pxH(lg, 'pleagues', L.code)}"><span><span class="pxll" style="background:${esc(L.color || '#e0a526')};width:26px;height:26px;font-size:15px">${esc(L.logo || '🏆')}</span> <b>${esc(L.name)}</b> <span class="note">${L.kind === 'both' ? 'NFL + college' : L.kind.toUpperCase()}</span></span><span class="note">${L.members} members ›</span></a>`).join('') || '<p class="note">No public leagues found.</p>'; } catch (e) {} };
+    let t; $('plQ').oninput = () => { clearTimeout(t); t = setTimeout(pub, 250); }; pub();
+  } catch (e) { if (n === LG_ROUTE_N) m.innerHTML = pxHead(lg) + errBox(e, 'your leagues'); }
+}
+async function pxLeague(lg, m, code) {
+  const n = LG_ROUTE_N; let R; const season = PX.lSeason?.[code];
+  try { R = await pxApi(`/league?code=${code}${season ? '&season=' + season : ''}`); } catch (e) { if (n === LG_ROUTE_N) m.innerHTML = pxHead(lg) + errBox(e, 'this league') + `<p><a href="${pxH(lg, 'pleagues')}">‹ All leagues</a></p>`; return; } if (n !== LG_ROUTE_N) return;
+  const L = R.league; const link = `${location.origin}${location.pathname}${pxH(lg, 'pleagues', 'join', L.code)}`;
+  if (R.preview) { m.innerHTML = `${pxHead(lg)}<div class="card pxlh" style="--lc:${esc(L.color || '#e0a526')}"><span class="pxll">${esc(L.logo || '🏆')}</span><div><h2 style="margin:0">${esc(L.name)}</h2><div class="note">${esc(L.descr || '')}</div><div class="note">${L.memberCount} members · run by ${esc(L.owner || '—')}</div></div></div><button class="pri" id="plJ" style="width:100%">Join this public league</button>`; $('plJ').onclick = async () => { try { await pxApi('/league/join', { method: 'POST', body: { code: L.code } }); pxLeague(lg, m, code); } catch (e) { toast(e.message); } }; return; }
+  const tab = LS.get('px:ltab', 'stand');
+  m.innerHTML = `${pxHead(lg)}<a class="note" href="${pxH(lg, 'pleagues')}">‹ All leagues</a><div class="card pxlh" style="--lc:${esc(L.color || '#e0a526')}"><span class="pxll">${esc(L.logo || '🏆')}</span><div style="flex:1;min-width:0"><h2 style="margin:0">${esc(L.name)}</h2><div class="note">${esc(L.descr || '')}</div><div class="note">${L.kind === 'both' ? 'NFL + college' : L.kind === 'cfb' ? 'College' : 'NFL'} · ${L.memberCount} member${L.memberCount === 1 ? '' : 's'} · owner ${esc(L.owner || '—')} · ${L.scoring.pts} pt/correct${L.scoring.upset_bonus ? ` · +${L.scoring.upset_bonus} underdog` : ''}${L.scoring.perfect_bonus ? ` · +${L.scoring.perfect_bonus} perfect week` : ''}</div></div></div>
+   ${R.announcement ? `<div class="na">📣 <b>${esc(R.announcement.username || 'Owner')}:</b> ${esc(R.announcement.body)} <span class="note">${ago(R.announcement.created)}</span></div>` : ''}
+   <div class="row"><button class="sm" id="plInv">Share invite link</button><span class="note">Code <b style="color:var(--ink);letter-spacing:1px">${esc(L.code)}</b></span></div>
+   <div class="scroll" style="display:flex;gap:6px;margin:8px 0">${[['stand', 'Standings'], ['week', 'This week'], ['chat', 'Chat'], ['mem', 'Members'], ['hist', 'Champions'], ...(L.isOwner ? [['set', 'Settings']] : [])].map(([k, l]) => `<button class="chip ${tab === k ? 'on' : ''}" style="flex:none" data-lt="${k}">${l}</button>`).join('')}</div><div id="plO"></div>`;
+  pxBindHead(lg); m.querySelectorAll('[data-lt]').forEach(b => b.onclick = () => { LS.set('px:ltab', b.dataset.lt); pxLeague(lg, m, code); });
+  $('plInv').onclick = () => pxShare(`Join my Pick’em league “${L.name}” on Gridiron Lab: ${link}\n(or enter code ${L.code} in Pick’em → Leagues)`, 'League invite');
+  const el = $('plO'); const lgs = L.kind === 'both' ? ['nfl', 'cfb'] : [L.kind];
+  if (tab === 'stand') { const S = R.standings; const medal = k => k === 1 ? '🥇' : k === 2 ? '🥈' : k === 3 ? '🥉' : k;
+    el.innerHTML = `<div class="row"><select id="plSy" style="width:auto">${[R.season, R.season - 1, R.season - 2].map(y => `<option ${y === R.season ? 'selected' : ''}>${y}</option>`).join('')}</select><span class="note">${L.kind === 'both' ? 'NFL and college picks combined' : ''}</span></div>
+     <div class="scroll"><table class="pxtbl"><thead><tr><th>#</th><th style="text-align:left">Member</th><th>Pts</th><th>W-L-P</th><th>Win %</th><th>Streak</th><th>Dogs</th></tr></thead><tbody>${S.map(s => `<tr class="${s.me ? 'pxme' : ''}"><td>${medal(s.rank)}${s.move ? `<span class="${s.move > 0 ? 'good' : 'bad'}" style="font-size:11px"> ${s.move > 0 ? '▲' : '▼'}${Math.abs(s.move)}</span>` : ''}</td><td style="text-align:left">${pxUser(s, lg)}${s.owner ? ' <span class="note">owner</span>' : ''}${s.perfect ? ' 🎯' : ''}</td><td><b>${s.pts}</b>${s.bonus ? `<span class="note"> (+${s.bonus})</span>` : ''}</td><td>${pxRec(s)}</td><td>${pc(s.pct, 0)}</td><td>${s.streak ? `<span class="${s.streak.t === 'w' ? 'good' : 'bad'}">${s.streak.t.toUpperCase()}${s.streak.n}</span>` : '—'}</td><td>${s.dogW || 0}</td></tr>`).join('')}</tbody></table></div>
+     <details class="card"><summary>Week by week</summary>${(() => { const wk = [...new Set(S.flatMap(s => s.weeks.map(w => w.lg + ':' + w.wk)))].sort(); if (!wk.length) return '<p class="note">No graded weeks yet.</p>'; return `<div class="scroll"><table class="pxtbl"><thead><tr><th style="text-align:left">Member</th>${wk.map(k => `<th>${k.startsWith('cfb') && L.kind === 'both' ? 'C' : ''}${+k.split(':')[1] % 100}</th>`).join('')}</tr></thead><tbody>${S.map(s => `<tr><td style="text-align:left">${esc(s.username)}</td>${wk.map(k => { const w = s.weeks.find(x => x.lg + ':' + x.wk === k); const best = Math.max(...S.map(o => o.weeks.find(x => x.lg + ':' + x.wk === k)?.pts || 0)); return `<td class="${w && w.complete && w.pts === best && best > 0 ? 'good' : ''}">${w ? w.pts : '—'}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div><p class="note">Green = won that week.</p>`; })()}</details>`;
+    $('plSy').onchange = e => { PX.lSeason = Object.assign(PX.lSeason || {}, { [code]: +e.target.value }); pxLeague(lg, m, code); }; }
+  else if (tab === 'week') { const wl = lgs.includes(lg) ? lg : lgs[0]; const sel = await pxSel(wl); const cal = await pxCal(wl, sel.season).catch(() => ({ weeks: [], current: sel }));
+    el.innerHTML = `${lgs.length > 1 ? `<div class="seg">${lgs.map(x => `<button data-wl="${x}" class="${x === (PX.lWkLg || wl) ? 'on' : ''}">${x === 'nfl' ? 'NFL' : 'College'}</button>`).join('')}</div>` : ''}${pxWeekBar(wl, cal, sel, 'plWk')}<div id="plWo"><div class="sk"></div></div>`;
+    const useLg = PX.lWkLg && lgs.includes(PX.lWkLg) ? PX.lWkLg : wl; el.querySelectorAll('[data-wl]').forEach(b => b.onclick = () => { PX.lWkLg = b.dataset.wl; pxLeague(lg, m, code); });
+    pxBindWeek(wl, cal, sel, () => pxLeague(lg, m, code), 'plWk');
+    try { const r = await pxApi(`/league/week?code=${code}&league=${useLg}&season=${sel.season}&wk=${sel.wk}`); const G = r.games; const done = G.length && G.every(g => g.final || g.void);
+      $('plWo').innerHTML = `<div class="card"><h3 style="margin-top:0">${esc(r.label || 'Week')} matchups</h3>${r.members.map((x, i) => `<div class="game ${x.me ? 'pxme' : ''}"><span>${i + 1}. ${pxUser(x, useLg)}</span><span>${x.w}-${x.l}${x.p ? '-' + x.p : ''} · <b>${x.pts}</b> pts${x.hidden ? `<span class="note"> · ${x.hidden} hidden</span>` : ''}</span></div>`).join('')}${done && r.members[0]?.pts > 0 ? `<p class="note">🏅 Week winner: <b style="color:var(--ink)">${esc(r.members.filter(x => x.pts === r.members[0].pts).map(x => x.username).join(', '))}</b></p>` : ''}</div>
+       <div class="scroll"><table class="pxtbl pxgrid"><thead><tr><th style="text-align:left">Game</th>${r.members.map(x => `<th title="${esc(x.username)}">${pxAv(x, 22)}</th>`).join('')}</tr></thead><tbody>${G.map(g => `<tr><td style="text-align:left;white-space:nowrap">${pxTeamLogo(g.away, useLg, 16)}${esc(pxTeamName(g.away, useLg))} @ ${pxTeamLogo(g.home, useLg, 16)}${esc(pxTeamName(g.home, useLg))}${g.final ? ` <span class="note">${g.away.score}-${g.home.score}</span>` : ''}</td>${r.members.map(x => { const p = x.picks[g.id]; if (!p) return `<td class="note">${g.locked ? '—' : '🔒'}</td>`; return `<td class="${p.result === 'w' ? 'good' : p.result === 'l' ? 'bad' : ''}">${pxTeamLogo(g[p.side], useLg, 18)}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>
+       <p class="note">🔒 = picked, hidden until kickoff. Tap a member to compare.</p>`; }
+    catch (e) { $('plWo').innerHTML = errBox(e, 'this week'); } }
+  else if (tab === 'chat') { const msgs = R.messages;
+    el.innerHTML = `<div class="card pxchat" id="plMsgs">${msgs.map(x => x.kind === 'event' ? `<div class="pxev">${esc(x.body)} · ${ago(x.created)}</div>` : `<div class="pxmsg ${x.kind === 'announce' ? 'ann' : ''} ${x.username === PX.user.username ? 'mine' : ''}">${pxAv(x, 26)}<div><div class="note"><b style="color:var(--ink)">${esc(x.username || 'Former member')}</b>${x.kind === 'announce' ? ' · 📣 announcement' : ''} · ${ago(x.created)}${x.username === PX.user.username || L.isOwner ? ` · <a href="javascript:void 0" data-del="${x.id}">delete</a>` : ''}</div><div>${esc(x.body)}</div></div></div>`).join('') || '<p class="note">No messages yet. Say hi!</p>'}</div>
+     <div class="row" style="flex-wrap:nowrap"><input id="plMsg" maxlength="500" placeholder="Message the league" style="flex:1">${L.isOwner ? '<label class="note" style="display:flex;align-items:center;gap:4px"><input type="checkbox" id="plAnn" style="min-height:auto;width:20px;height:20px">📣</label>' : ''}<button class="pri sm" id="plSend">Send</button></div><p class="note">Joins, leaves and ownership changes show up here automatically.</p>`;
+    const box = $('plMsgs'); box.scrollTop = box.scrollHeight;
+    $('plSend').onclick = async () => { const v = $('plMsg').value.trim(); if (!v) return; try { await pxApi('/league/msg', { method: 'POST', body: { code, body: v, kind: $('plAnn')?.checked ? 'announce' : 'chat' } }); pxLeague(lg, m, code); } catch (e) { toast(e.message); } };
+    $('plMsg').onkeydown = e => { if (e.key === 'Enter') $('plSend').click(); };
+    el.querySelectorAll('[data-del]').forEach(a => a.onclick = async () => { try { await pxApi('/league/msg?id=' + a.dataset.del, { method: 'DELETE' }); pxLeague(lg, m, code); } catch (e) { toast(e.message); } }); }
+  else if (tab === 'mem') {
+    el.innerHTML = `<div class="card">${R.members.map(x => `<div class="game"><span>${pxUser(x, lg)}${x.owner ? ' <span class="badge">OWNER</span>' : ''}<div class="note">joined ${esc(new Date(x.joined).toLocaleDateString())}</div></span><span>${!x.me ? `<a class="chip" href="${pxH(lg, 'pcompare', encodeURIComponent(PX.user.username), encodeURIComponent(x.username))}">Compare</a>` : ''}${L.isOwner && !x.me ? `<button class="sm" data-tr="${esc(x.username)}">Make owner</button><button class="sm" data-rm="${esc(x.username)}" style="color:var(--bad)">Remove</button>` : ''}</span></div>`).join('')}</div>
+     <div class="card"><h3 style="margin-top:0">Invite a player</h3><div class="row"><input id="plIu" placeholder="Username" autocapitalize="off" style="flex:1"><button class="sm pri" id="plIgo">Invite</button></div><p class="note">They’ll see the invite in Pick’em. You can also share the link or code.</p></div>
+     <button class="sm" id="plLeave" style="color:var(--bad)">Leave league</button>`;
+    el.querySelectorAll('[data-rm]').forEach(b => b.onclick = async () => { if (!confirm(`Remove ${b.dataset.rm} from the league?`)) return; try { await pxApi('/league/remove', { method: 'POST', body: { code, username: b.dataset.rm } }); pxLeague(lg, m, code); } catch (e) { toast(e.message); } });
+    el.querySelectorAll('[data-tr]').forEach(b => b.onclick = async () => { if (!confirm(`Make ${b.dataset.tr} the owner? You’ll lose owner controls.`)) return; try { await pxApi('/league/transfer', { method: 'POST', body: { code, username: b.dataset.tr } }); pxLeague(lg, m, code); } catch (e) { toast(e.message); } });
+    $('plIgo').onclick = async () => { try { await pxApi('/league/invite', { method: 'POST', body: { code, username: $('plIu').value.trim() } }); toast('Invite sent'); $('plIu').value = ''; } catch (e) { toast(e.message); } };
+    $('plLeave').onclick = async () => { if (!confirm(L.isOwner ? 'Leave? Ownership passes to the longest-standing member.' : 'Leave this league?')) return; try { await pxApi('/league/leave', { method: 'POST', body: { code } }); PX.me = null; location.hash = pxH(lg, 'pleagues'); } catch (e) { toast(e.message); } }; }
+  else if (tab === 'hist') { el.innerHTML = `<div class="card"><h3 style="margin-top:0">🏆 Champions</h3>${R.champions.map(c => `<div class="game"><span><b>${c.season}</b> · ${esc(c.username)}</span><span class="note">${c.pts} pts · ${esc(c.rec)}</span></div>`).join('') || '<p class="note">No completed seasons yet. A champion is crowned once every game of the season is final.</p>'}</div>`; }
+  else if (tab === 'set') {
+    el.innerHTML = `<div class="card"><label class="note">Name</label><input id="lsN" value="${esc(L.name)}" maxlength="40" style="width:100%"><label class="note" style="display:block;margin-top:6px">Description</label><input id="lsD" value="${esc(L.descr || '')}" maxlength="280" style="width:100%">
+     <label class="note" style="display:block;margin-top:6px">Logo</label><div class="pxavs">${['🏆', '🏈', '👑', '🔥', '⚡', '🦅', '🐺', '🍺', '🎯', '💰', '🧢', '⭐'].map(x => `<button class="chip ${L.logo === x ? 'on' : ''}" data-lo="${x}">${x}</button>`).join('')}</div><div class="pxavs">${PX_COLORS.map(c => `<button class="pxcol ${L.color === c ? 'on' : ''}" data-lc="${c}" style="background:${c}"></button>`).join('')}</div>
+     <h3>Scoring</h3><div class="row"><label class="note">Points per correct pick <select id="lsP" style="width:auto">${[1, 2, 3, 5].map(x => `<option ${x === L.scoring.pts ? 'selected' : ''}>${x}</option>`).join('')}</select></label></div><div class="row"><label class="note">Underdog bonus <select id="lsU" style="width:auto">${[0, 1, 2, 3].map(x => `<option ${x === L.scoring.upset_bonus ? 'selected' : ''}>${x}</option>`).join('')}</select></label></div><div class="row"><label class="note">Perfect-week bonus <select id="lsB" style="width:auto">${[0, 3, 5, 10].map(x => `<option ${x === L.scoring.perfect_bonus ? 'selected' : ''}>${x}</option>`).join('')}</select></label></div>
+     <label class="row note" style="gap:6px"><input type="checkbox" id="lsPub" ${L.public ? 'checked' : ''} style="min-height:auto;width:22px;height:22px"> Public league (discoverable)</label><button class="pri" id="lsSave" style="width:100%;margin-top:8px">Save settings</button><p class="note">Scoring changes apply to the whole season and are announced in chat.</p></div>
+     <details class="card"><summary class="bad">Delete league</summary><p class="note">Removes the league, its chat and history for everyone. Members’ picks stay on their accounts.</p><button class="sm" id="lsDel" style="color:var(--bad)">Delete ${esc(L.name)}</button></details>`;
+    let lo = L.logo, lc = L.color; el.querySelectorAll('[data-lo]').forEach(b => b.onclick = () => { lo = b.dataset.lo; el.querySelectorAll('[data-lo]').forEach(x => x.classList.toggle('on', x === b)); }); el.querySelectorAll('[data-lc]').forEach(b => b.onclick = () => { lc = b.dataset.lc; el.querySelectorAll('[data-lc]').forEach(x => x.classList.toggle('on', x === b)); });
+    $('lsSave').onclick = async () => { try { await pxApi('/league', { method: 'PUT', body: { code, name: $('lsN').value, descr: $('lsD').value, logo: lo, color: lc, pts: +$('lsP').value, upset_bonus: +$('lsU').value, perfect_bonus: +$('lsB').value, public: $('lsPub').checked } }); toast('Saved'); pxLeague(lg, m, code); } catch (e) { toast(e.message); } };
+    $('lsDel').onclick = async () => { if (!confirm('Delete this league for everyone?')) return; try { await pxApi('/league?code=' + code, { method: 'DELETE' }); PX.me = null; location.hash = pxH(lg, 'pleagues'); } catch (e) { toast(e.message); } }; }
+}
+
+// =============== routes, styles, wiring ===============
+(function pxInstall() {
+  const SECS = [['pickem', 'My Picks', 'My picks'], ['pleagues', 'Leagues', 'Leagues'], ['pboard', 'Leaderboards', 'Leaderboards'], ['pcommunity', 'Community Picks', 'Community'], ['pcompare', 'Compare Players', 'Compare'], ['pupsets', 'Upset Tracker', 'Upsets'], ['precap', 'Weekly Recaps', 'Recaps'], ['pprofile', 'Profile', 'Profile'], ['predictor', 'Season Predictor', 'Season predictor']];
+  const FN = { pickem: pxMyPicks, pleagues: pxLeagues, pboard: pxBoard, pcommunity: pxCommunity, pcompare: pxCompare, pupsets: pxUpsets, precap: pxRecaps, pprofile: pxProfile };
+  const oldN = VIEWS.pickem, oldC = CVIEWS.pickem; VIEWS.predictor = async m => { await oldN(m); if (PX.tok && location.hash.startsWith('#predictor')) { const k = await pxBridgePull('nfl').catch(() => 0); if (k && location.hash.startsWith('#predictor')) pkRender(m); } };
+  CVIEWS.predictor = async m => { await oldC(m); if (PX.tok && location.hash.startsWith('#cfb-predictor')) { const k = await pxBridgePull('cfb').catch(() => 0); if (k && location.hash.startsWith('#cfb-predictor')) cpkRender(m); } };
+  Object.entries(FN).forEach(([k, f]) => { VIEWS[k] = m => f('nfl', m); CVIEWS[k] = m => f('cfb', m); });
+  ['nfl', 'cfb'].forEach(lg => { const R = LG_ROUTES[lg]; const i = R.findIndex(r => r[0] === 'pickem'); R.splice(i, 1, ...SECS.map(([k, t, s]) => [k, (lg === 'cfb' && k === 'pickem' ? 'College Pick’em' : k === 'pickem' ? 'NFL Pick’em' : t), 'pickem', s])); });
+  const css = `.pxav{display:inline-grid;place-items:center;border-radius:50%;flex:none;color:#fff;line-height:1}.pxu{display:inline-flex;align-items:center;gap:6px;color:var(--ink);text-decoration:none;min-width:0}.pxu b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+   .pxhead{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:2px 0 8px}.pxg{padding:10px 12px}.pxgh{display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:8px}.pxtr{display:flex;gap:8px}
+   .pxt{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;padding:10px;border-radius:14px;border:2px solid var(--line2);background:var(--s2);color:var(--ink);text-align:left;transition:border-color .15s,background .15s,transform .1s}.pxt:active{transform:scale(.98)}.pxt.on{background:var(--acc2)}.pxt:disabled{cursor:default}
+   .pxtl{display:flex;align-items:center;gap:8px;min-width:0}.pxtn{display:block;font-weight:750;font-size:15.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.pxsc{margin-left:auto;font-size:20px}.pxsel{font-size:11px;font-weight:800;letter-spacing:.3px;color:var(--dim)}.pxt.on .pxsel{color:var(--ink)}
+   .pxgf{margin-top:8px;display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap}.pxsplit{display:block;height:6px;border-radius:3px;background:var(--acc);overflow:hidden;width:100%}.pxsplit i{display:block;height:100%;background:var(--warn)}
+   .pxbar{position:fixed;left:50%;transform:translateX(-50%);width:min(560px,calc(100% - 24px));z-index:40;display:flex;align-items:center;gap:8px;justify-content:space-between;padding:10px 12px;border-radius:16px;background:var(--s3);border:1px solid var(--acc);box-shadow:0 8px 30px #000a}.pxbar[hidden]{display:none}
+   .pxfav,.pxfavg{box-shadow:inset 3px 0 0 var(--warn)}.pxfavcard{border-color:#ffb02055}
+   .pxtbl{width:100%;border-collapse:collapse;font-size:14px}.pxtbl th,.pxtbl td{padding:7px 6px;text-align:center;border-bottom:1px solid var(--line);white-space:nowrap}.pxme{background:var(--acc2)}.pxgrid td,.pxgrid th{padding:5px 4px}
+   .pxpod{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0}.pxpodi{display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 6px;background:var(--s1);border:1px solid var(--line);border-radius:16px;text-align:center;min-width:0}.pxpodi b{max-width:100%;overflow:hidden;text-overflow:ellipsis}.pxpodi.me{border-color:var(--acc)}
+   .pxhero{border-radius:18px;padding:16px;margin:4px 0 10px;background:linear-gradient(135deg,var(--acc),#0b1f3a)}.pxhls{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin:8px 0}.pxhl{background:var(--s1);border:1px solid var(--line);border-radius:14px;padding:10px;min-width:0;overflow:hidden}
+   .pxrw{display:flex;justify-content:space-between;align-items:center;color:var(--ink);text-decoration:none}.pxtier{display:inline-block;font-size:12px;font-weight:800;padding:2px 8px;border-radius:8px;background:var(--s3);vertical-align:middle}.pxt-Legend{background:#c08cff33;color:#d8b8ff}.pxt-Elite{background:#ffb02033;color:var(--warn)}.pxt-Expert{background:#2fd27f26;color:var(--good)}.pxt-Contender{background:var(--acc2);color:var(--acc)}
+   .pxbars{display:flex;align-items:flex-end;gap:3px;height:110px;overflow-x:auto;padding-bottom:16px}.pxbars>div{flex:0 0 18px;height:100%;display:flex;flex-direction:column-reverse;position:relative}.pxbars i{display:block;width:100%;border-radius:3px 3px 0 0}.pxbars span{position:absolute;bottom:-16px;width:100%;text-align:center;font-size:10px;color:var(--dim)}
+   .pxach{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}.pxachi{background:var(--s1);border:1px solid var(--line);border-radius:14px;padding:10px;opacity:.5}.pxachi.on{opacity:1;border-color:#ffb02066}
+   .pxavs{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0}.pxcol{width:30px;height:30px;border-radius:50%;border:2px solid transparent;padding:0}.pxcol.on{border-color:var(--ink)}
+   .pxlc{display:flex;align-items:center;gap:10px;color:var(--ink);text-decoration:none}.pxll{display:inline-grid;place-items:center;width:44px;height:44px;border-radius:12px;font-size:24px;flex:none;vertical-align:middle}.pxlh{display:flex;gap:12px;align-items:center;border-color:var(--lc)}.pxlh .pxll{background:var(--lc)}
+   .pxchat{max-height:420px;overflow-y:auto;display:flex;flex-direction:column;gap:8px}.pxmsg{display:flex;gap:8px}.pxmsg.ann>div{background:#ffb0201a;border-radius:10px;padding:4px 8px}.pxev{text-align:center;font-size:12px;color:var(--dim)}
+   .pxup{align-items:flex-start}@media (min-width:900px){.pxtr{gap:12px}.pxhls{grid-template-columns:repeat(5,1fr)}}`;
+  const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
+  // refresh account details once per session; reflect favorites everywhere
+  if (PX.tok) pxRefreshMe(true).then(me => { if (me?.user) pxApplyFavs(me.user, true); });
+  // re-route if the app booted straight into a Pick'em screen before this module loaded
+  // (the app's first route runs on DOMContentLoaded, after this module is installed)
+})();
+
 
 </script>
 </body>
