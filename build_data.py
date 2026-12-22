@@ -391,6 +391,94 @@ def build_cfb(S):
 try: n_ = build_cfb(SEASON); meta['sources']['cfb'] = {'ok': True, 'games': n_}
 except Exception as ex: meta['sources']['cfb'] = {'ok': False, 'note': str(ex)[:160]}
 
+
+# ================= NFL HISTORY DATABASE =================
+# hist_games.json   every game 1920-now   (1920-1998: FiveThirtyEight nfl-elo-game, MIT licence; 1999-now: nflverse schedules, CC BY 4.0, which match it on all 5,852 shared games)
+# hist_teams.json   team seasons 1999-now with efficiency   ·   hist_players.json   player seasons 1999-now   ·   hist_draft.json   draft picks 1980-now
+# Older seasons never change, so each run downloads and replaces the current season only. avail.json = official injury report + roster status.
+NVR = 'https://github.com/nflverse/nflverse-data/releases/download/'
+HFIX = {'LA': 'LAR', 'STL': 'LAR', 'SD': 'LAC', 'OAK': 'LV', 'WAS': 'WSH', 'JAC': 'JAX'}
+hfix = lambda t: HFIX.get(t, t)
+def hget(url, **kw):
+    import urllib.request
+    p = path(os.path.basename(url))
+    if not os.path.exists(p) or os.path.getsize(p) < 500:
+        for i in range(3):
+            try:
+                with urllib.request.urlopen(url, timeout=180) as r: b = r.read()
+                open(p, 'wb').write(b); break
+            except Exception:
+                if i == 2: raise
+    return pd.read_csv(p, low_memory=False, **kw)
+def hload(name):
+    for f in (os.path.join(OUT, name), name):
+        if os.path.exists(f): return json.load(open(f))
+    raise RuntimeError(name + ' is missing')
+nz = lambda v, d=None: None if v != v or v is None else (int(v) if d is None else round(float(v), d))
+DAY0 = pd.Timestamp('1920-01-01')
+def hist_game_rows(g, T):
+    out = []
+    for r in g.itertuples():
+        if r.home_score != r.home_score: continue
+        roof = {'outdoors': 0, 'open': 1, 'closed': 2, 'dome': 3}.get(r.roof); rd_ = nz(r.home_rest - r.away_rest) if r.home_rest == r.home_rest and r.away_rest == r.away_rest else None
+        out.append([(pd.Timestamp(r.gameday) - DAY0).days, int(r.week), {'REG': 0, 'WC': 1, 'DIV': 2, 'CON': 3, 'SB': 4}[r.game_type], T.index(hfix(r.home_team)), T.index(hfix(r.away_team)), int(r.home_score), int(r.away_score), 1 if r.location == 'Neutral' else 0, nz(-r.spread_line, 1), nz(r.total_line, 1), nz(r.overtime), roof, nz(r.temp), nz(r.wind), rd_, r.home_coach if r.home_coach == r.home_coach else '', r.away_coach if r.away_coach == r.away_coach else ''])
+    return out
+def hist_team_rows(s):  # one row per team season, offense and defense, per play and per game
+    s = s[s.season_type == 'REG'].copy()
+    for c in ('team', 'opponent_team'): s[c] = s[c].map(hfix)
+    s['pl'] = s.attempts + s.sacks_suffered; s['yd'] = s.passing_yards - s.sack_yards_lost.abs() + s.rushing_yards; s['to'] = s.passing_interceptions + s.fumbles_lost_total
+    ag = lambda k: s.groupby(k).agg(g=('week', 'nunique'), pe=('passing_epa', 'sum'), re=('rushing_epa', 'sum'), pl=('pl', 'sum'), ca=('carries', 'sum'), yd=('yd', 'sum'), to=('to', 'sum'), sk=('sacks_suffered', 'sum'))
+    o, d = ag('team'), ag('opponent_team'); out = []
+    for t in o.index:
+        a, b = o.loc[t], d.loc[t]; f = lambda x: [round(float(x.pe / max(x.pl, 1)), 3), round(float(x.re / max(x.ca, 1)), 3), round(float((x.pe + x.re) / max(x.pl + x.ca, 1)), 3), round(float(x.yd / max(x.pl + x.ca, 1)), 2), round(float(x.to / x.g), 2), round(float(x.pl / max(x.pl + x.ca, 1)), 3)]
+        out.append([t, int(a.g), *f(a), *f(b)])
+    return out
+PF_ = ['games', 'attempts', 'completions', 'passing_yards', 'passing_tds', 'passing_interceptions', 'carries', 'rushing_yards', 'rushing_tds', 'targets', 'receptions', 'receiving_yards', 'receiving_tds', 'def_tackles_solo', 'def_sacks', 'def_interceptions', 'passing_epa', 'rushing_epa', 'receiving_epa']
+def hist_player_rows(s, names, keep=(), eid=None):
+    s = s[(s.season_type == 'REG') & s.player_display_name.notna() & s.player_id.astype(str).str.match(r'^\d\d-\d+$')].copy(); s[PF_] = s[PF_].fillna(0); k = (s.attempts >= 20) | (s.carries >= 25) | (s.targets >= 20) | (s.def_sacks >= 2.5) | (s.def_interceptions >= 2) | (s.def_tackles_solo >= 45) | (s.player_id.isin(keep) & (s[PF_[1:]].abs().sum(axis=1) > 0)); out = []  # keep = players with at least one regular season: all their seasons count
+    for r in s[k].itertuples():
+        old = names.get(r.player_id, ['', '', 0]); names[r.player_id] = [r.player_display_name, r.position if r.position == r.position else '', int((eid or {}).get(r.player_id) or old[2] or 0)]; v = [getattr(r, f) for f in PF_]; v = [round(float(x), 1) if f in ('def_sacks', 'passing_epa', 'rushing_epa', 'receiving_epa') else int(x) for x, f in zip(v, PF_)]; v = [int(x) if x == int(x) else x for x in v]
+        while v and v[-1] == 0: v.pop()
+        out.append([r.player_id, hfix(r.recent_team), *v])
+    return out
+def hput(D, y, rows, now):  # a season is replaced only when something in it changed, so quiet days add nothing to the repository
+    rows = json.loads(json.dumps(rows))
+    if D['s'].get(str(y)) != rows: D['s'][str(y)] = rows; D['built'] = now; D['_ch'] = 1
+def hsave(name, D):
+    json.dumps(D, allow_nan=False)  # a blank value would make the file unreadable in the browser: stop here and keep the old one
+    if D.pop('_ch', 0) or not os.path.exists(os.path.join(OUT, name)): dump(name, D)
+def build_hist(S):
+    now = int(datetime.datetime.now(datetime.timezone.utc).timestamp() * 1000); G = hload('hist_games.json'); g = hget(NVR + 'schedules/games.csv'); n = 0
+    for y in (S - 1, S):
+        rows = hist_game_rows(g[g.season == y], G['T'])
+        if rows and len(rows) >= len(G['s'].get(str(y), [])): hput(G, y, rows, now); n = len(rows)
+    hsave('hist_games.json', G)
+    try:
+        H = hload('hist_teams.json'); r = hist_team_rows(hget(NVR + f'stats_team/stats_team_week_{S}.csv'))
+        if len(r) >= 30: hput(H, S, r, now)
+        hsave('hist_teams.json', H); P = hload('hist_players.json'); ro = hget(NVR + f'weekly_rosters/roster_weekly_{S}.csv'); ro = ro[ro.espn_id.notna()]; eid = dict(zip(ro.gsis_id, ro.espn_id)); r = hist_player_rows(hget(NVR + f'stats_player/stats_player_reg_{S}.csv'), P['n'], set(P['n']), eid)
+        if len(r) >= 50: hput(P, S, r, now)
+        hsave('hist_players.json', P)
+    except Exception as e: print('history teams/players:', e)
+    try:
+        if not os.path.exists(os.path.join(OUT, 'hist_draft.json')): dump('hist_draft.json', hload('hist_draft.json'))
+    except Exception as e: print('draft:', e)
+    return n
+def build_avail(S):  # second source for availability, straight from the league's own reports
+    ro = hget(NVR + f'weekly_rosters/roster_weekly_{S}.csv'); inj = hget(NVR + f'injuries/injuries_{S}.csv'); w = int(ro.week.max()); ro = ro[(ro.week == w) & ro.espn_id.notna()]; iw = int(inj.week.max()); inj = inj[inj.week == iw]
+    rep = {r.gsis_id: r for r in inj.itertuples()}; P = {}; lab = {'RES': 'Reserve list', 'DEV': 'Practice squad', 'INA': 'Inactive last game', 'PUP': 'PUP list', 'NFI': 'NFI list', 'SUS': 'Suspended', 'EXE': 'Exempt list'}; pr = {'Did Not': 'Did not practice', 'Limited': 'Limited', 'Full Pa': 'Full'}
+    for r in ro.itertuples():
+        i = rep.get(r.gsis_id); st = lab.get(r.status, ''); st = 'Injured reserve' if r.status == 'RES' and str(r.status_description_abbr) in ('R01', 'R48') else st
+        if not st and i is None: continue
+        s_ = lambda v: '' if v != v or v is None else str(v)
+        P[str(int(r.espn_id))] = [r.full_name, hfix(r.team), r.position, st, s_(i.report_status) if i is not None else '', pr.get(s_(i.practice_status)[:7], '') if i is not None else '', s_(i.report_primary_injury) or s_(i.practice_primary_injury) if i is not None else '', s_(getattr(i, 'date_modified', None)) if i is not None else '']
+    json.dumps(P, allow_nan=False); dump('avail.json', {'v': 1, 'season': S, 'rosterWeek': w, 'reportWeek': iw, 'built': int(datetime.datetime.now(datetime.timezone.utc).timestamp() * 1000), 'p': P}); return len(P)
+
+try: n_ = build_hist(SEASON); meta['sources']['history'] = {'ok': True, 'games': n_}
+except Exception as ex: meta['sources']['history'] = {'ok': False, 'note': str(ex)[:160]}
+try: n_ = build_avail(SEASON); meta['sources']['availability'] = {'ok': True, 'players': n_}
+except Exception as ex: meta['sources']['availability'] = {'ok': False, 'note': str(ex)[:160]}
+
 meta['sources']['participation'] = {'ok': False, 'note': 'nflverse has not published coverage participation data for this season'}
 dump('meta.json', meta)
 print(json.dumps(meta, indent=1))
