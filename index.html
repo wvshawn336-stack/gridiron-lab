@@ -231,6 +231,10 @@ function GLsimulate(cfg, n, seed, progress) {
   function hurry(o) { var d = score[o] - score[1 - o]; return (secsLeft() < 130 && d <= 0) || (!inOT && half === 2 && clock < 400 && d < 0); }
   function milk(o) { var d = score[o] - score[1 - o]; return !inOT && half === 2 && clock < 420 && d > 0; }
 
+  // Late-game behavior: a team that is behind by one or two scores opens up against softer coverage; a team protecting a lead plays it safe.
+  // Without this, simulated games finished within one score 44% of the time; real NFL games do 53% of the time (sizes tuned on 2015-2020 games).
+  function late(o) { if (inOT || half !== 2) return 1; var d = score[o] - score[1 - o], w = clock < 900 ? 1 : 0.45; if (d < 0) return d >= -8 ? 1 + 0.22 * w : d >= -16 ? 1 + 0.15 * w : 1; return d > 8 ? 1 - 0.07 * w : d > 0 ? 1 - 0.12 * w : 1; }
+
   function tryFG(o) {
     var dist = 100 - ball + 17;
     st[o].fga++;
@@ -275,18 +279,18 @@ function GLsimulate(cfg, n, seed, progress) {
       if (rnd() < 0.5) { S.pen++; var y = rnd() < 0.7 ? 5 : 10; ball = Math.max(1, ball - y); togo += y; return; }
       st[d].pen++; var yd = rnd() < 0.75 ? 5 : 15; ball = Math.min(99, ball + yd); if (yd === 15 || yd >= togo) { down = 1; togo = Math.min(10, 100 - ball); } else togo -= yd; return;
     }
-    var hr = hurry(o), mk = milk(o), gained = 0, clockStops = false, isPass = rnd() < passRateNow(o);
+    var hr = hurry(o), mk = milk(o), lg = late(o), gained = 0, clockStops = false, isPass = rnd() < passRateNow(o);
     if (isPass) {
       if (rnd() < P.sack) { S.sk++; gained = -Math.round(5 + rnd() * 5); if (rnd() < 0.09) { S.fum++; tick(30); ball += gained; if (ball <= 0) { addScore(d, 7); kickoffTo(o); return 'score'; } turnover(ball); return; } }
       else {
         S.pa++;
         if (rnd() < P.intr) { S['int']++; var air = 8 + expo(9); tick(7); if (rnd() < 0.035) { turnover(50); addScore(poss, 7); kickoffTo(1 - poss); return 'score'; } turnover(Math.max(1, Math.min(99, ball + air - 6 - expo(8)))); return; }
-        if (rnd() < P.cmp) { S.cmp++; gained = Math.round(-2 + gamma(1.25, (P.ypComp * 1.1 + 2) / 1.25)); if (rnd() < P.fumRec) { S.fum++; S.py += Math.max(0, gained); tick(30); turnover(Math.min(99, ball + gained)); return; } S.py += Math.min(gained, 100 - ball); clockStops = rnd() < 0.22; if (gained >= 20) S.xp20++; }
+        if (rnd() < P.cmp * (1 + (lg - 1) * 0.35)) { S.cmp++; gained = Math.round(-2 + gamma(1.25, (P.ypComp * lg * 1.1 + 2) / 1.25)); if (rnd() < P.fumRec) { S.fum++; S.py += Math.max(0, gained); tick(30); turnover(Math.min(99, ball + gained)); return; } S.py += Math.min(gained, 100 - ball); clockStops = rnd() < 0.22; if (gained >= 20) S.xp20++; }
         else { gained = 0; clockStops = true; }
       }
     } else {
       S.ra++;
-      gained = Math.round(P.ypcMu + norm() * 3.2); if (rnd() < P.big) gained += Math.round(10 + expo(14));
+      gained = Math.round(P.ypcMu + (lg - 1) * 4.2 + norm() * 3.2); if (rnd() < P.big) gained += Math.round(10 + expo(14));
       if (gained < -6) gained = -6;
       if (rnd() < P.fumRun) { S.fum++; tick(30); turnover(Math.min(99, ball + Math.max(0, gained))); return; }
       S.ry += Math.min(gained, 100 - ball); clockStops = rnd() < 0.06; if (gained >= 10) S.xp20++;
@@ -310,9 +314,11 @@ function GLsimulate(cfg, n, seed, progress) {
   var chunk = Math.max(500, Math.floor(n / 40));
   for (var g = 0; g < n; g++) {
     // per-sim latent strength draws (uncertainty in team ratings) — correlated within a game
+    // a team having its best day helps its defense too, so the draws are mostly opposite: that spreads margins without inflating totals
+    var day = norm() * 0.9487, dayR = norm() * 0.9487;
     for (var t = 0; t < 2; t++) {
-      var b = t === 0 ? cfg.home : cfg.away; T[t] = b;
-      var mo = Math.exp(norm() * b.sdOff), mt = Math.exp(norm() * b.sdTO), mr = Math.exp(norm() * b.sdOff * 0.8);
+      var b = t === 0 ? cfg.home : cfg.away, sg = t === 0 ? 1 : -1; T[t] = b;
+      var mo = Math.exp((sg * day + norm() * 0.3162) * b.sdOff), mt = Math.exp(norm() * b.sdTO), mr = Math.exp((sg * dayR + norm() * 0.3162) * b.sdOff * 0.8);
       O[t] = { passRate: b.passRate, sack: b.sack, intr: b.intr * mt, cmp: Math.min(0.85, b.cmp * Math.pow(mo, 0.35)), ypComp: b.ypComp * Math.pow(mo, 0.65), ypcMu: b.ypc * mr + 0.25 - b.big * 24, big: b.big, fumRun: b.fumRun * mt, fumRec: b.fumRec * mt, pen: b.pen, xp: b.xp, fgA: b.fgA, maxFG: b.maxFG, punt: b.punt, aggr: b.aggr };
       st[t] = { pts: 0, h1: 0, h2: 0, pa: 0, cmp: 0, py: 0, sk: 0, 'int': 0, ptd: 0, ra: 0, ry: 0, rtd: 0, fum: 0, plays: 0, fga: 0, fgm: 0, pen: 0, q1: 0, q2: 0, q3: 0, q4: 0, qot: 0, dr: 0, rzt: 0, rztd: 0, xp20: 0 };
     }
@@ -354,7 +360,7 @@ function GLsimulate(cfg, n, seed, progress) {
 <script>
 // ================= GRIDIRON LAB — CORE (data, models) =================
 'use strict';
-const VERSION = "5.0.0 (2026-12-21)";
+const VERSION = "5.1.0 (2026-12-21)";
 const SITE = 'https://site.api.espn.com/apis/site/v2/sports/football/nfl';
 const STAND = 'https://site.api.espn.com/apis/v2/sports/football/nfl/standings';
 const WEB = 'https://site.web.api.espn.com/apis/common/v3/sports/football/nfl';
@@ -1270,7 +1276,7 @@ function uiFactors(P, A, H) { const L = []; const g = (P.H.o + P.A.d) - (P.A.o +
 const uiFactorRows = (P, A, H, n = 5) => { const L = uiFactors(P, A.abbr, H.abbr).slice(0, n), cv = x => x.color ? fanReadable(x.color) : 'var(--acc)'; const mx = Math.max(...L.map(x => Math.abs(x[0])), 1); const tot = (P.fx || []).filter(x => Math.abs(x.dt) >= .4 && Math.abs(x.dm) < .2);
   return L.map(([v, t]) => `<div class="fr"><span>${esc(t)}</span><span class="frb"><i style="${v >= 0 ? 'left:50%' : 'right:50%'};width:${Math.abs(v) / mx * 50}%;background:${v >= 0 ? cv(H) : cv(A)}"></i></span><b>${esc(v >= 0 ? H.abbr : A.abbr)} +${f1(Math.abs(v))}</b></div>`).join('') + tot.map(x => `<div class="fr"><span>${esc(x.lab)}</span><span></span><b>${sgn(x.dt)} total</b></div>`).join(''); };
 function uiSimHead({ lg, P, S, A, H, M, n, seed, warn, players }) {
-  const C = glsConfidence(P), R = glsRound(P.hp, P.ap), sc = S.scripts, sd = P.scen, col = { abbr: H.abbr, color: H.color }, cola = { abbr: A.abbr, color: A.color }; const im = t => t.img ? `<img src="${esc(t.img)}" alt="" class="shl" onerror="this.remove()">` : '';
+  const C = glsConfidence(P), R = glsScore(P.hp, P.ap), sc = S.scripts, sd = P.scen, col = { abbr: H.abbr, color: H.color }, cola = { abbr: A.abbr, color: A.color }; const im = t => t.img ? `<img src="${esc(t.img)}" alt="" class="shl" onerror="this.remove()">` : '';
   const fs = uiFactors(P, A.abbr, H.abbr); const mkt = M.line != null ? (M.line === 0 ? 'Pick’em' : `${M.line < 0 ? H.abbr : A.abbr} −${Math.abs(M.line)}`) : '—';
   return `<div class="card sh" style="background:linear-gradient(100deg, ${A.color}44, transparent 42%, transparent 58%, ${H.color}44), var(--s1)">
    <div class="note" style="text-align:center">${M.wkLabel ? `<b>${esc(M.wkLabel)}</b> · ` : ''}${M.date && (M.eventId || M.ev) ? esc(new Date(M.date).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) : 'Custom matchup'}${M.neutral ? ' · neutral site' : ''}${lg === 'cfb' && M.name ? `<div class="warn">${esc(M.name)}</div>` : ''}</div>${simActual(M, A.abbr, H.abbr)}
@@ -1529,7 +1535,7 @@ function projTable(P, team, limit, th) {
   <p class="note">Averages across all simulated games. “Likely” = middle 80% of outcomes (10th–90th percentile).</p>`;
 }
 // ---------- report export ----------
-function reportHTML() { const S = SIMST; if (!S.M) return ''; const M = S.M, B = S.base, FS = S.final; const ph = FS ? FS.p : B.ph + B.pt / 2, R = glsRound(FS ? FS.hp : B.h.pts, FS ? FS.ap : B.a.pts), CF = FS ? glsConfidence(FS) : null;
+function reportHTML() { const S = SIMST; if (!S.M) return ''; const M = S.M, B = S.base, FS = S.final; const ph = FS ? FS.p : B.ph + B.pt / 2, R = glsScore(FS ? FS.hp : B.h.pts, FS ? FS.ap : B.a.pts), CF = FS ? glsConfidence(FS) : null;
   return `<h2>${esc(M.away)} @ ${esc(M.home)} — ${esc(new Date(M.date).toLocaleDateString())}</h2><p><b>${esc(M.home)} win ${pc(ph)}</b> · projected ${esc(M.away)} ${R.a} – ${esc(M.home)} ${R.h} · spread ${esc(FS ? spreadTxt(FS, M.away, M.home) : M.home + ' ' + sgn(-B.marMean))} · total ${f1(FS ? FS.t : B.totMean)}${CF ? ` · confidence ${CF.lab} (${CF.score}/100)` : ''}</p><p>Most likely script: ${esc(scriptTxt(B.scripts[0].k, M.away, M.home))} (${pc(B.scripts[0].p, 0)} of simulations)</p><p>OT ${pc(B.ot)} · blowout ${pc(B.blow)} · one-score ${pc(B.close)} · ${B.n.toLocaleString()} sims, seed ${S.seed}</p>${M.line != null ? `<p>Market: ${esc(M.home)} ${sgn(M.line)}, total ${f1(M.total)}</p>` : ''}<p>Before injuries (except QB): ${esc(M.home)} ${pc(M.srs.p)}</p><p>Injury-adjusted vs full strength: ${pc(ph)} vs ${pc(S.full.ph + S.full.pt / 2)}</p>${['a', 'h'].map(s => `<p>${esc(s === 'h' ? M.home : M.away)} out: ${esc(M.miss[s].map(x => x.label + ' ' + x.name + ' (' + x.status + ')').join(', ') || 'none listed')}</p>`).join('')}<p style="font-size:12px;color:#888">Generated ${new Date(S.t).toLocaleString()} by Gridiron Lab ${VERSION}. Model output, not a guarantee. Data: ESPN, Open-Meteo.</p>`; }
 const reportText = () => { const d = document.createElement('div'); d.innerHTML = reportHTML().replace(/<\/p>|<\/h2>/g, '\n'); return d.textContent; };
 function saveReport() { const S = SIMST; if (!S.M) return; const r = LS.get('reports', []); const id = String(Date.now()); r.unshift({ id, t: Date.now(), title: `${S.M.away} @ ${S.M.home} (${new Date(S.M.date).toLocaleDateString()})`, html: reportHTML() }); if (LS.set('reports', r.slice(0, 40))) toast('Report saved on this device'); else toast('Storage full — clear cache in Settings'); }
@@ -2060,7 +2066,7 @@ function pkCard(g) {
      <span style="display:flex;justify-content:space-between;align-items:center;font-size:11.5px;font-weight:750;min-height:16px"><span style="color:${sel ? 'var(--ink)' : 'var(--dim)'}">${sel ? (PK.scen && PK.scen[g.id] ? 'WHAT-IF ✓' : PK.picks[g.id]?.src === 'ai' ? 'PICKED (AI fill) ✓' : 'YOUR PICK ✓') : editable ? 'Tap to pick' : ''}</span>${showAI && isAI ? `<span style="color:var(--warn)">AI ${pc(Math.max(p, 1 - p), 0)}</span>` : ''}</span></button>`; };
   return `<div class="card" style="padding:10px 12px"><div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px"><span class="note">${new Date(g.date).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}${pkPrime(g) ? ' · <b>Primetime</b>' : ''}${DIV_OF[g.home] === DIV_OF[g.away] ? ' · Division' : ''}</span>${status}</div>
    <div style="display:flex;gap:8px">${btn(g.away, false)}${btn(g.home, true)}</div>${pkConfRow(g, lock)}${pkAtsRow(g, lock)}
-   <div class="note" style="margin-top:6px">${showAI ? `AI: <b style="color:var(--ink)">${esc(aiPick)}</b> ${pc(Math.max(p, 1 - p), 0)}${ai ? ` · projected ${esc(g.away)} ${f1(ai.as, 0)}–${f1(ai.hs, 0)} ${esc(g.home)}` : ''} <span class="note">(${ai?.m === 'sim+inj' ? 'simulator + injuries' : ai?.m === 'sim' ? 'simulator' : 'score rating'})</span>${g.line != null ? ` · line ${esc(g.home)} ${sgn(g.line)}` : ''} · ` : 'AI hidden until you pick · '}<a href="javascript:void 0" data-det="${esc(g.id)}">Details</a></div>${showAI && ai?.inj?.length ? `<div class="note" style="margin-top:3px">🩹 AI accounts for: ${ai.inj.map(esc).join(' · ')}</div>` : ''}<div id="det-${esc(g.id)}"></div></div>`;
+   <div class="note" style="margin-top:6px">${showAI ? `AI: <b style="color:var(--ink)">${esc(aiPick)}</b> ${pc(Math.max(p, 1 - p), 0)}${ai ? ` · projected ${esc(g.away)} ${glsScore(ai.hs, ai.as).a}–${glsScore(ai.hs, ai.as).h} ${esc(g.home)}` : ''} <span class="note">(${ai?.m === 'sim+inj' ? 'simulator + injuries' : ai?.m === 'sim' ? 'simulator' : 'score rating'})</span>${g.line != null ? ` · line ${esc(g.home)} ${sgn(g.line)}` : ''} · ` : 'AI hidden until you pick · '}<a href="javascript:void 0" data-det="${esc(g.id)}">Details</a></div>${showAI && ai?.inj?.length ? `<div class="note" style="margin-top:3px">🩹 AI accounts for: ${ai.inj.map(esc).join(' · ')}</div>` : ''}<div id="det-${esc(g.id)}"></div></div>`;
 }
 function pkPicksTab(B) {
   const weeks = [...new Set(PK.games.map(g => g.week))].sort((a, b) => a - b); const w = PK.week; const wg = PK.games.filter(g => g.week === w).sort((a, b) => new Date(a.date) - new Date(b.date));
@@ -2425,7 +2431,7 @@ async function fanHome(m) {
   const last = games.filter(g => g.done).pop(), next = games.find(g => !g.done);
   const opp = g => g.home === a ? g.away : g.home, at = g => g.home === a ? 'vs' : '@';
   const lastLine = last ? (() => { const me = last.home === a ? last.hs : last.as, them = last.home === a ? last.as : last.hs; return `<b class="${me > them ? 'good' : me < them ? 'bad' : ''}">${me > them ? 'W' : me < them ? 'L' : 'T'} ${me}–${them}</b> ${at(last)} ${esc(opp(last))} · Wk ${last.week}`; })() : 'No games yet';
-  const ai = next && PK.ai[next.id]; const aiTxt = ai ? (() => { const p = ai.p, w = p >= .5 ? next.home : next.away; return `AI: <b>${esc(w)}</b> ${pc(Math.max(p, 1 - p), 0)} · ${esc(next.away)} ${f1(ai.as, 0)}–${f1(ai.hs, 0)} ${esc(next.home)}`; })() : '';
+  const ai = next && PK.ai[next.id]; const aiTxt = ai ? (() => { const p = ai.p, w = p >= .5 ? next.home : next.away; return `AI: <b>${esc(w)}</b> ${pc(Math.max(p, 1 - p), 0)} · ${esc(next.away)} ${glsScore(ai.hs, ai.as).a}–${glsScore(ai.hs, ai.as).h} ${esc(next.home)}`; })() : '';
   const po = STC.po?.[a];
   const chip = (l, v) => v == null ? '' : `<span class="chip" style="background:#0005;border-color:#ffffff22;color:#fff">${l} <b>${v}</b></span>`;
   box.innerHTML = `<div class="card" style="padding:0;overflow:hidden;border-color:${col}88">
@@ -2688,7 +2694,7 @@ function glsPredict(M, h, a, env = {}) {
     add(rep ? `${tm} backup QB` : `${tm} QB now: ${M.qb.name(id)}`, sg * dl, dl, 'personnel', .3); });
   if (!env.dome && env.windMph != null && F.wind && env.windMph > 5) add(`Wind ${Math.round(env.windMph)} mph`, 0, 2 * F.wind * (env.windMph - 5), 'weather', .3);
   if (env.dome && F.dome) add('Indoors', 0, 2 * F.dome, 'env');
-  let hp = (t + m) / 2, ap = (t - m) / 2; if (hp < C.minPts) hp = C.minPts; if (ap < C.minPts) ap = C.minPts; m = hp - ap; t = hp + ap;
+  let hp = (t + m) / 2, ap = (t - m) / 2; hp = glsFloor(hp, C.minPts); ap = glsFloor(ap, C.minPts); m = hp - ap; t = hp + ap;
   const nInfo = Math.min(H.group ? 6 : M.nW[h] || 0, A.group ? 6 : M.nW[a] || 0), unk = (H.known ? 0 : 1) + (A.known ? 0 : 1);
   const sdM = Math.sqrt(C.sm0 ** 2 + (unk ? 40 : 0) + C.smN / (1 + nInfo)), sdT = Math.sqrt(C.st0 ** 2 + C.stN / (1 + nInfo));
   const z = (o, x) => o?.[x] || 0; const match = M.P ? { hPass: z(M.P.O, h) + z(M.P.D, a), aPass: z(M.P.O, a) + z(M.P.D, h), hRush: z(M.U.O, h) + z(M.U.D, a), aRush: z(M.U.O, a) + z(M.U.D, h) } : null;
@@ -2696,8 +2702,11 @@ function glsPredict(M, h, a, env = {}) {
 }
 const sgn0 = v => (v > 0 ? '+' : '') + v;
 const glsZ = { p20: -.8416, p30: -.5244, p70: .5244, p80: .8416 };
-// Whole-number score that always agrees with the projected winner (a 23.6–23.9 projection never prints as 24–24)
-function glsRound(hp, ap) { let h = Math.round(hp), a = Math.round(ap); if (h === a && hp !== ap) { if (hp > ap) (hp - Math.floor(hp) >= .5 || a === 0) ? (a > 0 ? a-- : h++) : h++; else (ap - Math.floor(ap) >= .5 || h === 0) ? (h > 0 ? h-- : a++) : a++; } return { h, a }; }
+// Very low projections bend toward the floor instead of all landing on it, so overmatched teams keep different projections
+const glsFloor = (x, lo) => { const k = lo + 6; return x >= k ? x : lo + 6 * Math.exp((x - k) / 6); };
+// Projected score as shown everywhere: the matchup's expected points to one decimal, never tied. Rounding these averages to whole numbers was what made
+// different games look identical (18% of NFL games shared a score with another game that week, though no two unrounded projections ever matched).
+function glsScore(hp, ap) { let h = Math.round(hp * 10), a = Math.round(ap * 10); if (h === a && hp !== ap) hp > ap ? h++ : a++; return { h: (h / 10).toFixed(1), a: (a / 10).toFixed(1) }; }
 // Scenarios from the fitted distribution (margin and total treated as independent normals — their correlation is ~0.03 in history)
 function glsScen(m, t, sdM, sdT) { const sc = (mm, tt) => { const h = Math.max(0, (tt + mm) / 2), a = Math.max(0, (tt - mm) / 2); return { h, a, m: h - a, t: h + a }; }; const sdP = Math.sqrt(sdM ** 2 + sdT ** 2) / 2, rg = x => [Math.max(0, x + glsZ.p20 * sdP), x + glsZ.p80 * sdP];
   return { likely: sc(m, t), conservative: sc(m >= 0 ? m + glsZ.p30 * sdM : m - glsZ.p30 * sdM, t), high: sc(m, t + glsZ.p80 * sdT), low: sc(m, t + glsZ.p20 * sdT),
@@ -2740,7 +2749,7 @@ async function glsCalibrate(cfg, th, ta, sdM, onProg) { const L = { h: { p: cfg.
   for (let it = 0; it < 8; it++) { const r = await runSim(cfg, n, seed); let H = 0, A = 0, M2 = 0; for (let i = 0; i < n; i++) { const x = r.home.pts[i], y = r.away.pts[i]; H += x; A += y; M2 += (x - y) ** 2; } H /= n; A /= n; const v = M2 / n - (H - A) ** 2; sdv = Math.sqrt(v); onProg && onProg((it + 1) / 8);
     const okS = !sdM || Math.abs(sdv - sdM) < .35; if (Math.abs(H - th) < .3 && Math.abs(A - ta) < .3 && okS) break;
     [['h', H], ['a', A]].forEach(([k, m]) => { const S = L[k]; if (S.lm && Math.abs(Math.log(S.m / S.lm)) > .01) S.e = clamp(Math.log(Math.max(m, 1) / Math.max(S.lp, 1)) / Math.log(S.m / S.lm), .8, 4); S.lm = S.m; S.lp = m; const nx = clamp(S.m * clamp(Math.pow(Math.max(S.t, 2) / Math.max(m, 1), 1 / S.e), .6, 1.6), .35, 2.6), ff = nx / S.m; S.p.ypComp *= ff; S.p.ypc *= ff; S.m = nx; });
-    if (sdM) { const c = 1.36 * (th * th + ta * ta); const s2 = clamp(cfg.home.sdOff ** 2 + (sdM * sdM - v) / c, .0009, .1); cfg.home.sdOff = cfg.away.sdOff = Math.sqrt(s2); } }
+    if (sdM) { const c = 2.5 * (th * th + ta * ta); const s2 = clamp(cfg.home.sdOff ** 2 + (sdM * sdM - v) / c, .0009, .1); cfg.home.sdOff = cfg.away.sdOff = Math.sqrt(s2); } }
   return { h: L.h.m, a: L.a.m, sdOff: cfg.home.sdOff, sd: sdv }; }
 const glsApplyMult = (cfg, mult) => { cfg.home.ypComp *= mult.h; cfg.home.ypc *= mult.h; cfg.away.ypComp *= mult.a; cfg.away.ypc *= mult.a; if (mult.sdOff) cfg.home.sdOff = cfg.away.sdOff = mult.sdOff; };
 // NFL prediction for a scheduled game with everything known from the schedule: rest, roof, neutral site and the latest starting quarterbacks
@@ -2751,13 +2760,13 @@ const glsQbOf = (M, s) => M.qbOutInj?.[s] ? (M.backupQB?.[s]?.name || true) : M.
 // P = glsPredict() result (optionally with .delta from simulated injuries); H/A = {abbr, short, color}; o = {lg, line, total, notes:[], uncert:[], poss}
 function glsCard(P, H, A, o = {}) {
   const S = P.scen, C = glsConfidence(P), fav = P.m >= 0 ? H : A, dog = fav === H ? A : H, mAbs = Math.abs(P.m), lg = o.lg || 'nfl';
-  const row = (lab, s, note) => `<tr><td style="text-align:left">${lab}</td><td><b>${esc(A.abbr || A.short)} ${glsRound(s.h, s.a).a} – ${glsRound(s.h, s.a).h} ${esc(H.abbr || H.short)}</b></td><td class="note">${note}</td></tr>`;
+  const row = (lab, s, note) => `<tr><td style="text-align:left">${lab}</td><td><b>${esc(A.abbr || A.short)} ${glsScore(s.h, s.a).a} – ${glsScore(s.h, s.a).h} ${esc(H.abbr || H.short)}</b></td><td class="note">${note}</td></tr>`;
   const comp = mAbs < (lg === 'cfb' ? 7 : 4) ? 'Toss-up — expect a one-score game' : mAbs < (lg === 'cfb' ? 14 : 8) ? 'Competitive, with a clear favorite' : mAbs < (lg === 'cfb' ? 24 : 13) ? 'Moderate favorite' : 'Mismatch — blowout risk';
   const oe = x => sgn(x), mv = (lab, v) => `<li>${lab}</li>`;
   const fxTop = [...P.fx].sort((x, y) => Math.abs(y.dm) + Math.abs(y.dt) - Math.abs(x.dm) - Math.abs(x.dt));
   const rated = [`${esc(H.short)} offense ${oe(P.H.o)} vs ${esc(A.short)} defense ${oe(P.A.d)} → ${esc(H.short)} expected ${f1(P.hp, 1)}`, `${esc(A.short)} offense ${oe(P.A.o)} vs ${esc(H.short)} defense ${oe(P.H.d)} → ${esc(A.short)} expected ${f1(P.ap, 1)}`];
   const unc = [...(o.uncert || [])]; if (P.unk) unc.push('One team has no rated games — leaning heavily on league averages.'); if (P.nInfo < 4) unc.push('Few recent games to rate these teams.'); if (lg === 'cfb') unc.push('Opt-outs, transfers and injuries in college are rarely reported and aren’t modeled.');
-  const RS = glsRound(P.hp, P.ap);
+  const RS = glsScore(P.hp, P.ap);
   return `<div class="${o.bare ? 'glsc' : 'card glsc'}">${o.bare ? '<div hidden>' : `
    <div class="row" style="justify-content:space-between"><b>Score projection ${tag('model')}</b><span class="avc ${C.cls}" title="How much is known about this game and how far it is from a coin flip">Confidence: ${C.lab} · ${C.score}</span></div>`}
    <div class="glsHead"><div><span class="note">${esc(A.short)}</span><b>${RS.a}</b><span class="note">${pc(1 - P.p, 0)} win</span></div><div class="note" style="align-self:center">${o.neutral ? 'vs' : '@'}</div><div><span class="note">${esc(H.short)}</span><b>${RS.h}</b><span class="note">${pc(P.p, 0)} win</span></div></div>${o.bare ? '</div>' : ''}
@@ -3605,8 +3614,8 @@ async function ldView(m, lg) {
     return out.join('; ') + '.'; };
   const row = e => { const P = e.first, L = e.latest, res = e.res; const pk = P.p >= .5 ? e.h : e.a; const ok = res ? ((P.p >= .5) === (res.hs > res.as)) : null;
     return `<div class="game"><div style="min-width:0"><b>${esc(e.aName)} ${res ? res.as : ''}</b> @ <b>${esc(e.hName)} ${res ? res.hs : ''}</b> <span class="note">${esc(new Date(e.date).toLocaleDateString([], { month: 'short', day: 'numeric' }))}</span>
-      <div class="note">Original (${esc(new Date(P.t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}): ${esc(e.a)} ${f1(P.ap, 0)}–${f1(P.hp, 0)} ${esc(e.h)} · ${esc(pk)} ${pc(Math.max(P.p, 1 - P.p), 0)}${P.conf ? ' · ' + esc(P.conf) + ' confidence' : ''}</div>
-      ${L ? `<div class="note">Updated ${e.updates}× before kickoff (latest ${esc(L.src)}): ${esc(e.a)} ${f1(L.ap, 0)}–${f1(L.hp, 0)} ${esc(e.h)} · ${pc(Math.max(L.p, 1 - L.p), 0)}</div>` : ''}
+      <div class="note">Original (${esc(new Date(P.t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}): ${esc(e.a)} ${glsScore(P.hp, P.ap).a}–${glsScore(P.hp, P.ap).h} ${esc(e.h)} · ${esc(pk)} ${pc(Math.max(P.p, 1 - P.p), 0)}${P.conf ? ' · ' + esc(P.conf) + ' confidence' : ''}</div>
+      ${L ? `<div class="note">Updated ${e.updates}× before kickoff (latest ${esc(L.src)}): ${esc(e.a)} ${glsScore(L.hp, L.ap).a}–${glsScore(L.hp, L.ap).h} ${esc(e.h)} · ${pc(Math.max(L.p, 1 - L.p), 0)}</div>` : ''}
       ${res ? `<div class="note">Margin error ${f1(Math.abs((P.hp - P.ap) - (res.hs - res.as)), 1)} · total error ${f1(Math.abs(P.hp + P.ap - res.hs - res.as), 1)}</div>` : ''}</div>${ok == null ? '<span class="note">Pending</span>' : ok ? '<b class="good">✓</b>' : '<b class="bad">✗</b>'}</div>`; };
   const shown = all.filter(e => st.filter === 'all' || (st.filter === 'pending' ? !e.res : st.filter === 'graded' ? !!e.res : st.filter === 'wrong' ? e.res && ((e.first.p >= .5) !== (e.res.hs > e.res.as)) : true)).slice(0, 120);
   const t = (rows, head) => rows.length ? `<div class="scroll"><table><thead><tr><th style="text-align:left">${head}</th><th>Games</th><th>Winners</th><th>Margin MAE</th></tr></thead><tbody>${rows.map(r => `<tr><td style="text-align:left">${esc(r[0])}</td><td>${r[1]}</td><td>${pc(r[2], 0)}</td><td>${f1(r[3], 1)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="mut">Nothing graded yet.</p>';
@@ -3615,7 +3624,7 @@ async function ldView(m, lg) {
    <p class="note">Every prediction is saved before kickoff on this device. The original is locked and never rewritten; later pregame changes (new injury report, weather) are recorded separately. ${M.n ? `Totals run ${M.biasT >= 0 ? 'high' : 'low'} by ${f1(Math.abs(M.biasT), 1)} points on average.` : 'Results appear automatically once games go final.'}</p>
    ${bins.length ? `<h2>Confidence calibration</h2><div class="card"><div class="scroll"><table><thead><tr><th>Model said</th><th>Games</th><th>Expected</th><th>Actual</th></tr></thead><tbody>${bins.map(b => `<tr><td>${Math.round(b[0] * 100)}–${Math.min(100, Math.round(b[1] * 100))}%</td><td>${b[2]}</td><td>${pc(b[3], 0)}</td><td class="${Math.abs(b[4] - b[3]) > .1 && b[2] >= 15 ? 'warn' : ''}">${pc(b[4], 0)}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
    ${M.n ? `<h2>By week</h2><div class="card">${t(byWeek, 'Week')}</div><h2>By month</h2><div class="card">${t(byMonth, 'Month')}</div><h2>By season</h2><div class="card">${t(bySeason, 'Season')}</div>` : ''}
-   ${misses.length ? `<h2>Biggest misses</h2><div class="card">${misses.map(r => `<div class="game"><div><b>${esc(r.e.aName)} ${r.e.res.as} @ ${esc(r.e.hName)} ${r.e.res.hs}</b><div class="note">Predicted ${esc(r.e.a)} ${f1(r.P.ap, 0)}–${f1(r.P.hp, 0)} ${esc(r.e.h)} · off by ${f1(Math.abs(r.errM), 0)} on the margin</div><div class="note">Possible reasons: ${esc(why(r))}</div></div></div>`).join('')}</div>` : ''}
+   ${misses.length ? `<h2>Biggest misses</h2><div class="card">${misses.map(r => `<div class="game"><div><b>${esc(r.e.aName)} ${r.e.res.as} @ ${esc(r.e.hName)} ${r.e.res.hs}</b><div class="note">Predicted ${esc(r.e.a)} ${glsScore(r.P.hp, r.P.ap).a}–${glsScore(r.P.hp, r.P.ap).h} ${esc(r.e.h)} · off by ${f1(Math.abs(r.errM), 0)} on the margin</div><div class="note">Possible reasons: ${esc(why(r))}</div></div></div>`).join('')}</div>` : ''}
    ${lg === 'nfl' ? `<h2>Player projections</h2><div class="card" id="ldPl"><p class="note">Recorded when you run the Matchup Simulator before kickoff; graded against nflverse game logs.</p></div>` : ''}
    <h2>History</h2><div class="row" style="margin-bottom:6px"><select id="ldF" aria-label="Filter">${[['all', 'All predictions'], ['pending', 'Pending'], ['graded', 'Graded'], ['wrong', 'Missed winners']].map(([k, l]) => `<option value="${k}" ${st.filter === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
    <div class="card">${shown.length ? shown.map(row).join('') : '<p class="mut">No predictions recorded yet. They’re saved automatically for upcoming games whenever this league’s data loads.</p>'}</div>`;
@@ -5306,12 +5315,12 @@ cfbCard = function (g) {
 // ---------- one prediction card for both leagues ----------
 // o: {lg, gid, gattr, A:{name, abbr, logo, color, rank}, H:{...}, neutral, note, date, P (score engine), line (home spread, market), total, why:[html], sim:'data-…="id"'}
 function uiPredCard(o) {
-  const P = o.P, p = P.p, A = o.A, H = o.H, cfb = o.lg === 'cfb'; P.ctx = Object.assign({ line: o.line, bowl: cfb && (o.week?.t === 3 || /bowl|playoff/i.test(o.note || '')) }, P.ctx || {}); const C = glsConfidence(P), R = glsRound(P.hp, P.ap), fav = P.m >= 0 ? H : A, mAbs = Math.abs(P.m), S = P.scen; const badges = [];
+  const P = o.P, p = P.p, A = o.A, H = o.H, cfb = o.lg === 'cfb'; P.ctx = Object.assign({ line: o.line, bowl: cfb && (o.week?.t === 3 || /bowl|playoff/i.test(o.note || '')) }, P.ctx || {}); const C = glsConfidence(P), R = glsScore(P.hp, P.ap), fav = P.m >= 0 ? H : A, mAbs = Math.abs(P.m), S = P.scen; const badges = [];
   if (o.line != null) { const mk = -o.line, d = P.m - mk; if (Math.sign(mk) !== Math.sign(P.m) && Math.abs(mk) >= 1 && mAbs >= 1) badges.push([`Upset alert: model picks ${fav.abbr}, market doesn’t`, 'w']); else if (Math.abs(d) >= (cfb ? 5 : 3)) badges.push([`Model ${f1(Math.abs(d), 1)} pts higher on ${d > 0 ? H.abbr : A.abbr} than market`, 'w']); }
   if (mAbs >= (cfb ? 21 : 10)) badges.push([`Mismatch: ${fav.abbr}`, 'g']); else if (mAbs < (cfb ? 3.5 : 2)) badges.push(['Toss-up', 'b']);
   if (P.t >= (cfb ? 62 : 50)) badges.push(['Shootout projected', '']); else if (P.t <= (cfb ? 43 : 40)) badges.push(['Defensive battle', '']); if (o.note) badges.unshift([o.note, '']);
   const mkt = o.line != null ? (o.line === 0 ? 'Pick’em' : `${o.line < 0 ? H.abbr : A.abbr} −${Math.abs(o.line)}`) + (o.total != null ? ` · ${o.total}` : '') : 'No line yet';
-  const sc = (lab, x) => { const r = glsRound(x.h, x.a); return `<tr><td style="text-align:left">${lab}</td><td>${esc(A.abbr)} ${r.a} – ${r.h} ${esc(H.abbr)}</td></tr>`; };
+  const sc = (lab, x) => { const r = glsScore(x.h, x.a); return `<tr><td style="text-align:left">${lab}</td><td>${esc(A.abbr)} ${r.a} – ${r.h} ${esc(H.abbr)}</td></tr>`; };
   const q = P.qb || {}, qbRow = (t, x) => x ? `<div class="fr"><span>${esc(t.abbr)} QB ${esc(x.name)}</span><span></span><b>${sgn(x.v, 2)} EPA/play</b></div>` : ''; const qbs = q.a || q.h ? `<h3>Key players</h3>${qbRow(A, q.a)}${qbRow(H, q.h)}<p class="note">Career-weighted value per dropback; about 0 is a typical starter, −0.10 a replacement.</p>` : '';
   const mt = P.match, mm = mt ? `<div class="fr"><span>Passing matchup</span><span></span><b>${esc(edgeTxt(mt.hPass, mt.aPass, A.abbr, H.abbr))}</b></div><div class="fr"><span>Rushing matchup</span><span></span><b>${esc(edgeTxt(mt.hRush, mt.aRush, A.abbr, H.abbr))}</b></div>` : '';
   return `<div class="card pc"><div class="pch"><div style="min-width:0"><div class="pcteams" ${o.gattr || ''} style="cursor:pointer">${A.logo}${A.rank ? `<span class="note">${A.rank}</span> ` : ''}${esc(A.name)} <span class="note">${o.neutral ? 'vs' : '@'}</span> ${H.logo}${H.rank ? `<span class="note">${H.rank}</span> ` : ''}${esc(H.name)}</div><div class="pcwhen">${esc(uiWhen(o.date))}</div></div><span class="avc ${C.cls}" title="How much is known about this game and how far it is from a coin flip">${C.lab} confidence</span></div>
@@ -5391,7 +5400,7 @@ async function uiForYou(lg, m) {
   #swG .chipgrid,#cswG .chipgrid{max-height:300px;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:auto;padding-bottom:2px}
   .fr{display:grid;grid-template-columns:minmax(0,1fr) 72px auto;gap:8px;align-items:center;font-size:13.5px;padding:5px 0;border-bottom:1px solid var(--line)}.fr:last-of-type{border-bottom:0}.fr b{white-space:nowrap;font-variant-numeric:tabular-nums;text-align:right}
   .frb{position:relative;height:6px;border-radius:3px;background:var(--s3);overflow:hidden}.frb i{position:absolute;top:0;bottom:0}
-  .shg{display:grid;grid-template-columns:1fr auto 1fr;gap:6px;align-items:center;text-align:center;margin:10px 0}.shl{width:52px;height:52px;object-fit:contain;display:block;margin:0 auto 4px}.shn{display:block;line-height:1.2}.shs{font-size:44px;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums}
+  .shg{display:grid;grid-template-columns:1fr auto 1fr;gap:6px;align-items:center;text-align:center;margin:10px 0}.shl{width:52px;height:52px;object-fit:contain;display:block;margin:0 auto 4px}.shn{display:block;line-height:1.2}.shs{font-size:38px;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums}
   .scr>div{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid var(--line);font-size:14px;color:var(--mut)}.scr>div:last-child{border-bottom:0}.scr .top{color:var(--ink);font-weight:700;font-size:15.5px}.scr .note{display:block;font-weight:500}
   .actual{text-align:center;background:var(--s2);border-radius:10px;padding:8px 10px;margin-top:8px}.actual b{display:block;font-size:17px}
   .pcx{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 12px;font-size:13.5px;margin-top:8px}
@@ -5474,7 +5483,7 @@ CVIEWS.scores = async m => {
 // ---------- Weekly predictions for ANY week (both leagues) ----------
 // Upcoming games: the score engine's projection + your pick (saved to your Pick'em account, locked at kickoff by the server).
 // Finished games: what the model said using ONLY results from before that week (walk-forward — no hindsight), the final score, and how you did.
-const PW = { n: 0, rCache: {} };
+const PW = { n: 0, rCache: {}, ctx: {} };
 const PW_NFL = {
   lg: 'nfl', hash: 'predict',
   async cur() { const c = await loadCurrent(); return { year: c.year, sel: { t: +(c.type || 2) === 3 ? 3 : 2, w: c.week }, weeks: nflWeeks() }; },
@@ -5485,7 +5494,12 @@ const PW_NFL = {
     const pool_ = prior.length >= 16 ? prior : [...(SEASON[y - 1] || []).filter(g => g.done), ...prior]; if (pool_.length < 16) return { none: true, n: pool_.length };
     if (!asOf && PW.nowT && Date.now() - PW.nowT > 10 * 6e4) delete PW.rCache[k]; if (!asOf) PW.nowT = Date.now(); // live ratings refresh; walk-forward ones never change
     return PW.rCache[k] = Object.assign(rateTeams(pool_), { n: prior.length, season }); },
-  pred(R, g) { const pr = predNfl(R, g, R.season); if (!pr.P) return null; const T = a => ({ name: a, abbr: a, logo: logo(a), color: hex(TM[a]?.color), id: TM[a]?.id }); return { P: pr.P, A: T(g.away), H: T(g.home), why: uiWhyNfl(pr.P, g.home, g.away) }; },
+  // What is known about THIS game beyond team strength: expected quarterbacks (depth chart + injury report) and kickoff wind. Same source as the simulator.
+  async ctx(g, year) { const dd = (Date.parse(g.date) - Date.now()) / 864e5; if (dd > 8 || dd < 0) return null; const c = PW.ctx[g.id]; if (c && Date.now() - c.t < 15 * 6e4) return c;
+    const M = { eventId: g.id, hid: TM[g.home]?.id, aid: TM[g.away]?.id, home: g.home, away: g.away, date: g.date, neutral: g.neutral, miss: { h: [], a: [] } }; if (!M.hid || !M.aid) return null;
+    await matchupContext(M, year); let wx = null; if (g.indoor === false && g.city) try { const l = await geocode(g.city, g.st, g.country); wx = await forecast(l.lat, l.lon, g.date); } catch (e) {}
+    return PW.ctx[g.id] = { t: Date.now(), x: { qbH: glsQbOf(M, 'h'), qbA: glsQbOf(M, 'a'), windMph: wx?.wind ?? null, tempF: wx?.temp ?? null }, info: { missing: (M.miss.h?.length || 0) + (M.miss.a?.length || 0), qbDoubt: !!(M.qbDoubt?.h || M.qbDoubt?.a) } }; },
+  pred(R, g) { const cx = g.done || g.state === 'in' ? null : PW.ctx[g.id]; const pr = predNfl(R, g, R.season, cx?.x); if (!pr.P) return null; if (cx) pr.P.ctx = Object.assign({}, cx.info); const T = a => ({ name: a, abbr: a, logo: logo(a), color: hex(TM[a]?.color), id: TM[a]?.id }); return { P: pr.P, A: T(g.away), H: T(g.home), why: uiWhyNfl(pr.P, g.home, g.away) }; },
   side: g => ({ a: { abbr: g.away, id: TM[g.away]?.id, logo: logo(g.away) }, h: { abbr: g.home, id: TM[g.home]?.id, logo: logo(g.home) }, as: g.as, hs: g.hs }),
   gattr: g => `data-g="${esc(g.id)}"`, open: (g) => gameSheet(g), simAttr: g => `data-nsim="${esc(g.id)}"`, sim: (g) => { simOpenNfl(g.id); },
   label: (c, t, w) => nflWkLabel(t, w)
@@ -5528,21 +5542,26 @@ async function uiPredWeek(AD, m) {
   const resultCard = g => { const S = AD.side(g); const pr = Rwf && !Rwf.none ? AD.pred(Rwf, g) : null; const win = g.hs > g.as ? 'h' : g.as > g.hs ? 'a' : null; const sv = mine[g.id]; const my = sv?.mine; const myRes = my?.result;
     const mp = pr ? (pr.P.p >= .5 ? 'h' : 'a') : null; const mOk = pr && win ? mp === win : null;
     return `<div class="card rc"><div class="rcr"><span class="${win === 'a' ? 'w' : 'mut'}">${S.a.logo}${esc(S.a.abbr)}</span><b class="${win === 'a' ? '' : 'mut'}">${esc(g.as ?? '')}</b><span class="${win === 'h' ? 'w' : 'mut'}">${S.h.logo}${esc(S.h.abbr)}</span><b class="${win === 'h' ? '' : 'mut'}">${esc(g.hs ?? '')}</b></div>
-     <div class="rcm">${g.state === 'in' ? '<span>Live</span>' : `<span>${esc(g.detail || 'Final')}</span>`}${pr ? `<span class="${mOk === true ? 'ok' : mOk === false ? 'no' : ''}">Model: ${esc(mp === 'h' ? S.h.abbr : S.a.abbr)} ${pc(Math.max(pr.P.p, 1 - pr.P.p), 0)} · ${glsRound(pr.P.hp, pr.P.ap).a}–${glsRound(pr.P.hp, pr.P.ap).h}${mOk === true ? ' ✓' : mOk === false ? ' ✗' : ''}</span>` : '<span>Model: not enough earlier games</span>'}${my ? `<span class="${myRes === 'w' ? 'ok' : myRes === 'l' ? 'no' : ''}">You: ${esc(my.side === 'home' ? S.h.abbr : S.a.abbr)}${myRes === 'w' ? ' ✓' : myRes === 'l' ? ' ✗' : myRes === 'p' ? ' (push)' : ''}</span>` : acct === 'on' ? '<span>You: no pick</span>' : ''}</div>
+     <div class="rcm">${g.state === 'in' ? '<span>Live</span>' : `<span>${esc(g.detail || 'Final')}</span>`}${pr ? `<span class="${mOk === true ? 'ok' : mOk === false ? 'no' : ''}">Model: ${esc(mp === 'h' ? S.h.abbr : S.a.abbr)} ${pc(Math.max(pr.P.p, 1 - pr.P.p), 0)} · ${glsScore(pr.P.hp, pr.P.ap).a}–${glsScore(pr.P.hp, pr.P.ap).h}${mOk === true ? ' ✓' : mOk === false ? ' ✗' : ''}</span>` : '<span>Model: not enough earlier games</span>'}${my ? `<span class="${myRes === 'w' ? 'ok' : myRes === 'l' ? 'no' : ''}">You: ${esc(my.side === 'home' ? S.h.abbr : S.a.abbr)}${myRes === 'w' ? ' ✓' : myRes === 'l' ? ' ✗' : myRes === 'p' ? ' (push)' : ''}</span>` : acct === 'on' ? '<span>You: no pick</span>' : ''}</div>
      <div class="pcf"><button class="sm" ${AD.gattr(g)}>Game center</button></div></div>`; };
   const wf = { n: 0, w: 0 }; fin.forEach(g => { const pr = Rwf && !Rwf.none ? AD.pred(Rwf, g) : null; if (!pr || g.hs === g.as) return; wf.n++; if ((pr.P.p >= .5) === (g.hs > g.as)) wf.w++; });
   const me = { n: 0, w: 0 }; Object.values(mine).forEach(g => { if (g.mine?.result === 'w') { me.n++; me.w++; } else if (g.mine?.result === 'l') me.n++; });
   const open = up.filter(g => mine[g.id] ? !mine[g.id].locked : now < Date.parse(g.date)); const picked = open.filter(g => mine[g.id]?.mine).length;
-  const upCards = up.map(g => { const pr = Rnow && !Rnow.none ? AD.pred(Rnow, g) : null; if (!pr) return `<div class="card"><b>${esc(AD.side(g).a.abbr)} @ ${esc(AD.side(g).h.abbr)}</b><p class="note">No projection — a team has no completed games yet.</p>${pickRow(g)}</div>`;
-    return uiPredCard({ lg: AD.lg, A: pr.A, H: pr.H, neutral: g.neutral, note: g.note || '', date: g.date, P: pr.P, line: g.line, total: g.total, why: pr.why, week: sel, gattr: AD.gattr(g), sim: AD.simAttr(g) }).replace(/<\/div>$/, pickRow(g) + '</div>'); }).join('');
+  const upCard = g => { const pr = Rnow && !Rnow.none ? AD.pred(Rnow, g) : null; if (!pr) return `<div class="card"><b>${esc(AD.side(g).a.abbr)} @ ${esc(AD.side(g).h.abbr)}</b><p class="note">No projection — a team has no completed games yet.</p>${pickRow(g)}</div>`;
+    return uiPredCard({ lg: AD.lg, A: pr.A, H: pr.H, neutral: g.neutral, note: g.note || '', date: g.date, P: pr.P, line: g.line, total: g.total, why: pr.why, week: sel, gattr: AD.gattr(g), sim: AD.simAttr(g) }).replace(/<\/div>$/, pickRow(g) + '</div>'); };
+  const upCards = up.map(g => `<div data-pwc="${esc(g.id)}">${upCard(g)}</div>`).join('');
   $('pwOut').innerHTML = `<div class="wsum">${up.length ? `<div class="kpi"><span>Open to pick</span><b>${acct === 'on' ? `${picked}/${open.length}` : open.length}</b></div>` : ''}${fin.length ? `<div class="kpi"><span>Model this week</span><b>${wf.n ? `${wf.w}-${wf.n - wf.w}` : '—'}</b></div>` : ''}${acct === 'on' && me.n ? `<div class="kpi"><span>Your picks</span><b>${me.w}-${me.n - me.w}</b></div>` : ''}<div class="kpi"><span>Games</span><b>${fin.length}/${games.length} final</b></div></div>
     ${up.length ? `<h2>Upcoming</h2>${upCards}` : ''}${live.length ? `<h2>In progress</h2>${live.map(resultCard).join('')}` : ''}${fin.length ? `<h2>Results</h2>${fin.map(resultCard).join('')}` : ''}${odd.length ? `<h2>Postponed / canceled</h2>${odd.map(g => { const S = AD.side(g); return `<div class="card"><b>${esc(S.a.abbr)} @ ${esc(S.h.abbr)}</b> <span class="warn">${esc(g.detail || 'Postponed')}</span><p class="note" style="margin:4px 0 0">No projection while the game is off the schedule.</p></div>`; }).join('')}` : ''}${games.length ? '' : '<div class="card"><p class="mut" style="margin:0">No games for this week yet.</p></div>'}
-    <p class="note">Upcoming projections use every result so far ${tag('model')}; finished games show what the model would have said using only results from before that week (no hindsight). Your picks are saved to your Pick’em account and lock at kickoff — the server refuses changes after that. ${AD.lg === 'cfb' ? 'College injuries, opt-outs and transfers aren’t reported and aren’t modeled.' : 'Projections use the latest starting quarterbacks; Full simulation adds the injury report and weather.'}${Rnow?.none ? ' <b>Not enough completed games yet to rate teams for upcoming games.</b>' : ''}</p>`;
-  m.querySelectorAll(AD.lg === 'cfb' ? '[data-cg]' : '[data-g]').forEach(a => a.onclick = () => AD.open(games.find(g => g.id === (a.dataset.cg || a.dataset.g))));
-  m.querySelectorAll(AD.lg === 'cfb' ? '[data-csim]' : '[data-nsim]').forEach(b => b.onclick = () => AD.sim(games.find(g => g.id === (b.dataset.csim || b.dataset.nsim))));
-  m.querySelectorAll('[data-pp]').forEach(b => b.onclick = async () => { const [gid, tid] = b.dataset.pp.split('|'); b.disabled = true;
+    <p class="note">Upcoming projections use every result so far ${tag('model')}; finished games show what the model would have said using only results from before that week (no hindsight). Your picks are saved to your Pick’em account and lock at kickoff — the server refuses changes after that. ${AD.lg === 'cfb' ? 'College injuries, opt-outs and transfers aren’t reported and aren’t modeled.' : 'Projections use the expected starting quarterbacks and, for games in the next 8 days, the injury report’s quarterback news and kickoff wind; Full simulation adds other injuries.'}${Rnow?.none ? ' <b>Not enough completed games yet to rate teams for upcoming games.</b>' : ''}</p>`;
+  const bind = root => {
+  root.querySelectorAll(AD.lg === 'cfb' ? '[data-cg]' : '[data-g]').forEach(a => a.onclick = () => AD.open(games.find(g => g.id === (a.dataset.cg || a.dataset.g))));
+  root.querySelectorAll(AD.lg === 'cfb' ? '[data-csim]' : '[data-nsim]').forEach(b => b.onclick = () => AD.sim(games.find(g => g.id === (b.dataset.csim || b.dataset.nsim))));
+  root.querySelectorAll('[data-pp]').forEach(b => b.onclick = async () => { const [gid, tid] = b.dataset.pp.split('|'); b.disabled = true;
     try { const r = await pxApi('/picks', { method: 'PUT', body: { league: AD.lg, season: C.year, wk: wkKey, picks: { [gid]: tid } } }); const x = r.results[gid]; toast(x?.ok ? 'Pick submitted ✓' : 'Not saved: ' + (x?.why || 'error')); PX.wkData = {}; uiPredWeek(AD, m); }
-    catch (e) { toast('Not saved: ' + e.message, 4000); b.disabled = false; } });
+    catch (e) { toast('Not saved: ' + e.message, 4000); b.disabled = false; } }); };
+  bind(m);
+  // then refine this week's games with injuries and weather; only a card whose projection actually changed is redrawn
+  if (AD.ctx && Rnow && !Rnow.none) pool(up, 3, async g => { const p0 = AD.pred(Rnow, g)?.P; if (!await AD.ctx(g, C.year) || !live_()) return; const p1 = AD.pred(Rnow, g)?.P; const box = m.querySelector(`[data-pwc="${CSS.escape(g.id)}"]`); if (!p0 || !p1 || !box || Math.abs(p0.hp - p1.hp) + Math.abs(p0.ap - p1.ap) < .05) return; const op = box.querySelector('details')?.open; box.innerHTML = upCard(g); const d = box.querySelector('details'); if (d && op) d.open = true; bind(box); });
 }
 VIEWS.predict = m => uiPredWeek(PW_NFL, m);
 CVIEWS.predict = m => uiPredWeek(PW_CFB, m);
@@ -5946,9 +5965,9 @@ async function nwImpact(s, teams, nx, pl, alive) {
   el.innerHTML = head + L.map(x => card(x, '<div class="sk" style="width:70%"></div>')).join(''); bind();
   let P = null; try { P = s.lg === 'nfl' ? await nwRateNfl() : await cfbRatings(); } catch (e) {} if (!alive()) return; const pct = v => pc(v, 0);
   el.innerHTML = head + L.map(x => { const g = x.g; let b = ''; try {
-      if (s.lg === 'nfl' && P) { const env = glsEnvNfl(g, P.games); const p0 = predGame(P.R, g.home, g.away, g.neutral, env); const ln = (q, l) => `<div class="nwpr"><span>${l}</span><span>${esc(g.away)} ${Math.round(q.ap)} – ${Math.round(q.hp)} ${esc(g.home)}</span><b>${q.p >= .5 ? esc(g.home) + ' ' + pct(q.p) : esc(g.away) + ' ' + pct(1 - q.p)}</b></div>`; const qt = lostQB && x.ts.find(t => t.key === lostQB.t.key);
+      if (s.lg === 'nfl' && P) { const env = glsEnvNfl(g, P.games); const p0 = predGame(P.R, g.home, g.away, g.neutral, env); const ln = (q, l) => `<div class="nwpr"><span>${l}</span><span>${esc(g.away)} ${glsScore(q.hp, q.ap).a} – ${glsScore(q.hp, q.ap).h} ${esc(g.home)}</span><b>${q.p >= .5 ? esc(g.home) + ' ' + pct(q.p) : esc(g.away) + ' ' + pct(1 - q.p)}</b></div>`; const qt = lostQB && x.ts.find(t => t.key === lostQB.t.key);
         b = ln(p0, 'Baseline'); if (qt && !unver) { const p1 = predGame(P.R, g.home, g.away, g.neutral, Object.assign({}, env, qt.abbr === g.home ? { qbH: true } : { qbA: true })); const d = (qt.abbr === g.home ? p1.p - p0.p : p0.p - p1.p) * 100; b += ln(p1, 'QB change') + `<p class="note">Going from ${esc(lostQB.n)} to a replacement-level backup lowers ${esc(qt.abbr)}’s win chance by about ${Math.max(0, Math.round(-d))} points, based on how much better than a backup he has played. The full simulation uses the backup’s own numbers. ${tag('model')}</p>`; } else b += `<p class="note">${fx && !unver ? 'The score-only baseline doesn’t include this. The full simulation drops starters who are officially out or doubtful.' : 'Model baseline from this season’s results.'} ${tag('model')}</p>`; }
-      else if (P && P.r?.[g.h.id] != null && P.r?.[g.a.id] != null) { const q = cfbPred(P, g.h.id, g.a.id, g.neutral, g.date); b = `<div class="nwpr"><span>Baseline</span><span>${esc(cfbAb(g.a))} ${Math.round(q.ap)} – ${Math.round(q.hp)} ${esc(cfbAb(g.h))}</span><b>${q.p >= .5 ? esc(cfbAb(g.h)) + ' ' + pct(q.p) : esc(cfbAb(g.a)) + ' ' + pct(1 - q.p)}</b></div><p class="note">The college model has no injury or roster input, so this news isn’t in the number. ${tag('model')}</p>`; }
+      else if (P && P.r?.[g.h.id] != null && P.r?.[g.a.id] != null) { const q = cfbPred(P, g.h.id, g.a.id, g.neutral, g.date); b = `<div class="nwpr"><span>Baseline</span><span>${esc(cfbAb(g.a))} ${glsScore(q.hp, q.ap).a} – ${glsScore(q.hp, q.ap).h} ${esc(cfbAb(g.h))}</span><b>${q.p >= .5 ? esc(cfbAb(g.h)) + ' ' + pct(q.p) : esc(cfbAb(g.a)) + ' ' + pct(1 - q.p)}</b></div><p class="note">The college model has no injury or roster input, so this news isn’t in the number. ${tag('model')}</p>`; }
       else b = '<p class="note">No projection available for this game yet.</p>'; } catch (e) { b = '<p class="note">Projection unavailable.</p>'; } return card(x, b); }).join(''); bind();
 }
 async function nwRateNfl() { if (NW.R && Date.now() - NW.R.t < 10 * 6e4) return NW.R; const cur = await loadCurrent(); await glsEnsurePrev(cur.year); const games = await loadSeason(cur.year); return NW.R = { t: Date.now(), games, R: rateTeams(games.filter(g => g.stype !== 3)) }; }
