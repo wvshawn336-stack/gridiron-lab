@@ -179,6 +179,57 @@ if have('officials.csv'):
 else:
     meta['sources']['officials'] = {'ok': False}
 
+# ---------------- per-game efficiency history for the prediction engine (eff.json) ----------------
+# One row per game: [season, week, kickoff (minutes since 1970), home, away, home pts, away pts, neutral, home pass EPA, home rush EPA, away pass EPA, away rush EPA, home QB id, away QB id]
+# plus each quarterback's dropbacks and EPA by week. Older seasons already in the file are kept, so quarterback history builds up over time.
+def build_eff():
+    ep = os.path.join(OUT, 'eff.json')
+    E = None
+    for f in (ep, 'eff.json'):  # last build, else the starter file at the top of the repository
+        try: E = json.load(open(f)); break
+        except Exception: pass
+    if not E: E = {'v': 1, 't0': int(datetime.datetime(SEASON - 1, 8, 1, tzinfo=datetime.timezone.utc).timestamp() // 60), 'tau': 900, 'games': [], 'q': {}}
+    cols = ['game_id', 'season', 'week', 'game_date', 'home_team', 'away_team', 'home_score', 'away_score', 'location', 'posteam', 'play_type', 'epa', 'qb_epa', 'pass_attempt', 'sack', 'two_point_attempt', 'passer_player_id', 'passer_player_name', 'rusher_player_id', 'qb_dropback', 'desc']
+    full = {}
+    if have(f'stats_player_week_{SEASON}.csv'):
+        s = pd.read_csv(path(f'stats_player_week_{SEASON}.csv'), low_memory=False, usecols=['player_id', 'player_display_name']); full = dict(zip(s.player_id, s.player_display_name))
+    added = []
+    for y in (SEASON - 1, SEASON):
+        f = f'play_by_play_{y}.csv.gz'
+        if not have(f): continue
+        p = pd.read_csv(path(f), low_memory=False, usecols=lambda c: c in cols)
+        for c in ('home_team', 'away_team', 'posteam'): p[c] = p[c].map(fix)
+        last = p[p['desc'].astype(str).str.contains('END GAME', case=False)].game_id.unique()
+        p = p[p.game_id.isin(last)]  # finished games only
+        if not len(p): continue
+        old = {(g[0], g[1], g[3]): g[2] for g in E['games']}
+        rows = []; qn = {}
+        for gid, d in p.groupby('game_id'):
+            r = d.iloc[0]; h, a = r.home_team, r.away_team
+            pa = d[(d.pass_attempt == 1) & (d.two_point_attempt != 1) & d.passer_player_id.notna()]; ru = d[(d.play_type == 'run') & (d.two_point_attempt != 1)]
+            eff = lambda t: (round(float(pa[pa.posteam == t].qb_epa.sum()), 1), round(float(ru[ru.posteam == t].epa.sum()), 1))
+            qb = {}
+            for t in (h, a):
+                x = pa[pa.posteam == t]; vc = x.passer_player_id.value_counts(); first = x.passer_player_id.iloc[0] if len(x) else None
+                qb[t] = first if first is not None and vc.get(first, 0) >= 5 else (vc.index[0] if len(vc) else None)
+                for pid, z in x.groupby('passer_player_id'):
+                    k = (pid, int(r.season) * 100 + int(r.week)); e = float(z.qb_epa.sum() + ru[(ru.posteam == t) & (ru.rusher_player_id == pid)].epa.sum()); o = qn.get(k, [0, 0.0]); qn[k] = [o[0] + len(z), o[1] + e]
+                    if pid not in E['q']: E['q'][pid] = {'n': full.get(pid, z.passer_player_name.iloc[0]), 'p': [0, 0], 'g': []}
+            t0 = int(pd.Timestamp(str(r.game_date) + ' 18:00', tz='UTC').timestamp() // 60)
+            rows.append([int(r.season), int(r.week), old.get((int(r.season), int(r.week), h), t0), h, a, int(r.home_score), int(r.away_score), 1 if r.location == 'Neutral' else 0, *eff(h), *eff(a), qb[h], qb[a]])
+        E['games'] = [g for g in E['games'] if g[0] != y] + rows
+        for q in E['q'].values(): q['g'] = [x for x in q['g'] if x[0] // 100 != y]
+        for (pid, k), v in qn.items(): E['q'][pid]['g'].append([k, v[0], round(v[1], 1)])
+        added.append(y)
+    if not added: meta['sources']['eff'] = {'ok': False}; return
+    for pid, q in E['q'].items():
+        q['g'].sort()
+        if pid in full: q['n'] = full[pid]
+    E['games'].sort(key=lambda g: g[2]); dump('eff.json', E)
+    meta['sources']['eff'] = {'ok': True, 'games': len(E['games']), 'rebuilt': added}
+try: build_eff()
+except Exception as ex: meta['sources']['eff'] = {'ok': False, 'note': str(ex)[:120]}
+
 meta['sources']['participation'] = {'ok': False, 'note': 'nflverse has not published coverage participation data for this season'}
 dump('meta.json', meta)
 print(json.dumps(meta, indent=1))
