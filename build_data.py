@@ -479,6 +479,215 @@ except Exception as ex: meta['sources']['history'] = {'ok': False, 'note': str(e
 try: n_ = build_avail(SEASON); meta['sources']['availability'] = {'ok': True, 'players': n_}
 except Exception as ex: meta['sources']['availability'] = {'ok': False, 'note': str(ex)[:160]}
 
+
+# ================= PERMANENT RECORD: betting lines and predictions =================
+# rec_nfl_<season>.json / rec_cfb_<season>.json, one entry per game:
+#   o = opening [home spread, total, home moneyline, away moneyline], written once · c = closing, written once after kickoff · s = what the line was each time this job looked
+#   f = final score. p = predictions, one row per change, each with its time, app version and the line it was made with.
+# Nothing already written is ever edited or removed. The seals are fingerprints of the locked rows: if they stop matching, the job refuses to write.
+import hashlib, subprocess, tempfile, zoneinfo
+from concurrent.futures import ThreadPoolExecutor
+ODDS = 'https://sports.core.api.espn.com/v2/sports/football/leagues/%s/events/%s/competitions/%s/odds?limit=20'
+PRED_JS = r'''// Runs the app's own prediction engine (cut out of index.html, unchanged) so the permanent record always matches what the app would say.
+const fs = require('fs'), crypto = require('crypto'); const [, , html, inp, out] = process.argv; const H = fs.readFileSync(html, 'utf8'), I = JSON.parse(fs.readFileSync(inp, 'utf8'));
+const cut = (a, b) => { const i = H.indexOf(a); if (i < 0) throw new Error('not found: ' + a); const j = H.indexOf(b, i + a.length); if (j < 0) throw new Error('not found: ' + b); return H.slice(i, j); };
+const code = [H.match(/const Phi = .*?;\n/s)[0], cut('// ================= GL SCORE ENGINE', '// ---------- shared projection card'), cut('function rateTeams(', 'function eloRun('), cut('function cfbRate(', 'const cfbConf = ')].join('\n');
+const version = (H.match(/const VERSION = "([\d.]+)/) || [])[1] || '?', engine = crypto.createHash('sha256').update(code).digest('hex').slice(0, 12);
+const stubs = `const f1=(v,d=1)=>v==null||!isFinite(v)?'—':Number(v).toFixed(d),pc=(v,d=1)=>(v*100).toFixed(d)+'%',sgn=v=>(v>0?'+':'')+v,clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),sum=a=>a.reduce((x,y)=>x+y,0),mean=a=>a.length?sum(a)/a.length:null,esc=x=>String(x);
+const HFA=1.6,MSD=13.3,LGDEF={ppg:22.5},LS={get:(k,d)=>d,set(){}},TM={};const ldLoad=()=>({});const nvFetch=async()=>null,markSrc=()=>{};const NV={eff:I.eff},NOW=I.now||{},MEM=I.mem||{},SEASON=I.season||{};const CFB=Object.assign({model:null,confOf:{},prevGames:[],R:null},I.cfb||{});CFB.fbs=new Set(CFB.fbs||[]);const cfbT=id=>({id,short:id});`;
+const E = new Function('I', stubs + code + `;return { rateTeams, predNfl, cfbRate, cfbPred, glsScore, SEASON, NOW, CFB };`)(I);
+const r2 = x => Math.round(x * 100) / 100, rows = []; const row = (g, p) => { const P = p.P, z = E.glsScore(p.hp, p.ap); if (![P.m, P.t, P.p].every(isFinite)) return; rows.push([String(g.id), g.line ?? null, g.total ?? null, r2(P.m), r2(P.t), Math.round(P.p * 1e4) / 1e4, r2((P.stat || P).m), r2((P.stat || P).t), z.h, z.a]); };
+if (I.nfl) { const y = E.NOW.year, S = E.SEASON[y] || [], done = S.filter(g => g.done); const R = E.rateTeams(done.length >= 16 ? done : [...(E.SEASON[y - 1] || []).filter(g => g.done), ...done]); I.nfl.forEach(id => { const g = S.find(x => x.id === id); if (g) { const p = E.predNfl(R, g, S); if (p.P) row(g, p); } }); }
+if (I.cfbUp) { const R = Object.assign(E.cfbRate(I.cfbGames, I.asOf), { season: I.cfbGames }); E.CFB.R = R; I.cfbUp.forEach(id => { const g = I.cfbGames.find(x => x.id === id); if (!g || R.r[g.h.id] == null && R.r[g.a.id] == null) return; const p = E.cfbPred(R, g.h.id, g.a.id, g.neutral, g.date); if (p.P) row(g, p); }); }
+fs.writeFileSync(out, JSON.stringify({ version, engine, rows }));
+'''
+NOWMS = lambda: int(datetime.datetime.now(datetime.timezone.utc).timestamp() * 1000)
+def onum(x):  # "+3.5", "o46.5", "EVEN", "PK" or a plain number
+    if x is None or x == '': return None
+    if isinstance(x, (int, float)): return float(x)
+    s = str(x).strip().upper().replace('\u2212', '-')
+    if s in ('EVEN', 'EV'): return 100.
+    if s in ('PK', 'PICK', 'OFF') : return 0. if s != 'OFF' else None
+    try: return float(s.lstrip('OU'))
+    except ValueError: return None
+def odds_parse(j):  # ESPN's odds feed -> {open, close, now} as [home spread, total, home ml, away ml]
+    it = [x for x in j.get('items', []) if 'live' not in str((x.get('provider') or {}).get('name', '')).lower()]
+    if not it: return None
+    it.sort(key=lambda x: (0 if (x.get('homeTeamOdds') or {}).get('open') else 1, 0 if 'draft' in str((x.get('provider') or {}).get('name', '')).lower() else 1, (x.get('provider') or {}).get('priority') or 99)); x = it[0]; h, a = x.get('homeTeamOdds') or {}, x.get('awayTeamOdds') or {}
+    def at(k):
+        v = lambda d, *p: at_(d, p); hs, as_ = v(h, k, 'pointSpread', 'american'), v(a, k, 'pointSpread', 'american'); hs, as_ = onum(hs), onum(as_)
+        r = [hs if hs is not None else -as_ if as_ is not None else None, onum(v(x, k, 'total', 'american')), onum(v(h, k, 'moneyLine', 'american')), onum(v(a, k, 'moneyLine', 'american'))]; return clean(r)
+    def at_(d, p):
+        for q in p: d = (d or {}).get(q) if isinstance(d, dict) else None
+        return d
+    def clean(r):
+        if r[0] is not None and abs(r[0]) > 80 or r[1] is not None and not 15 <= r[1] <= 110: return None
+        r = [None if v is None else (int(v) if v == int(v) else v) for v in r]; return r if r[0] is not None or r[1] is not None else None
+    sp = x.get('spread'); fh = h.get('favorite')
+    if isinstance(sp, (int, float)) and sp and fh is not None and (sp < 0) != bool(fh): sp = -sp  # the sign must agree with who is favored
+    return dict(open=at('open'), close=at('close'), now=clean([onum(sp), onum(x.get('overUnder')), onum(h.get('moneyLine')), onum(a.get('moneyLine'))]) or at('current'), book=(x.get('provider') or {}).get('name') or 'ESPN')
+def odds_get(lg, gid):
+    import urllib.request, time
+    for i in range(3):
+        try:
+            rq = urllib.request.Request(ODDS % (lg, gid, gid), headers={'User-Agent': 'Mozilla/5.0 gridiron-lab', 'Accept': 'application/json'})
+            with urllib.request.urlopen(rq, timeout=20) as r: return odds_parse(json.load(r)) or {}
+        except Exception as e:
+            if getattr(e, 'code', 0) == 404: return {}
+            time.sleep(.6 * (i + 1))
+    return None  # no answer: try again next time
+fpr = lambda x: hashlib.sha256(json.dumps(x, separators=(',', ':'), ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:24]
+def rec_locked(R): return dict(p=[len(R['p']), fpr(R['p'])], o=[sum('o' in g for g in R['g'].values()), fpr({k: g['o'] for k, g in R['g'].items() if 'o' in g})], c=[sum('c' in g for g in R['g'].values()), fpr({k: g['c'] for k, g in R['g'].items() if 'c' in g})])
+def rec_load(lg, S):
+    f = os.path.join(OUT, f'rec_{lg}_{S}.json'); f = f if os.path.exists(f) else f'rec_{lg}_{S}.json'
+    if not os.path.exists(f): return dict(v=1, lg=lg, season=S, src='DraftKings through ESPN', g={}, p=[])
+    R = json.load(open(f))
+    if rec_locked(R) != R['seal']: raise RuntimeError(f'{os.path.basename(f)} was changed outside this job, so nothing was written')
+    return R
+def rec_save(R, n0):
+    if len(R['p']) < n0: raise RuntimeError('a prediction disappeared')
+    old = os.path.join(OUT, f"rec_{R['lg']}_{R['season']}.json"); R['seal'] = rec_locked(R)
+    if os.path.exists(old):
+        a = json.load(open(old)); b = {k: v for k, v in R.items() if k != 'built'}
+        if {k: v for k, v in a.items() if k != 'built'} == json.loads(json.dumps(b)): return
+    R['built'] = NOWMS(); json.dumps(R, allow_nan=False); dump(os.path.basename(old), R)
+def rec_lines(R, games, fetch=None, cap=1300):  # games: [{id,k,w,h,a,n,hs,as,alt}] — alt = second source for the line
+    now = NOWMS(); fetch = fetch or (lambda g: odds_get('nfl' if R['lg'] == 'nfl' else 'college-football', g['id'])); G = R['g']; need = []
+    for x in games:
+        g = G.setdefault(x['id'], dict(k=x['k'], w=x['w'], h=x['h'], a=x['a'], n=int(x['n'])))
+        if 'c' not in g and 'f' not in g: g.update(k=x['k'], w=x['w'])  # kickoff can still move
+        if x['hs'] is not None and 'f' not in g: g['f'] = [x['hs'], x['as']]
+        if now < x['k']: need += [(0, x['k'], x)] if x['k'] - now < 9 * 864e5 else []
+        elif ('c' not in g or 'o' not in g) and g.get('x', 0) < 4: need.append((1, -x['k'], x))
+    need.sort(key=lambda z: z[:2]); need = [z[2] for z in need[:cap]]; ok = bad = 0
+    res = []
+    with ThreadPoolExecutor(8) as ex:
+        for i in range(0, len(need), 40):
+            r = list(ex.map(fetch, need[i:i + 40])); res += r
+            if all(x is None for x in r): break  # the source isn't answering at all: don't hammer it, use the second source and try again tomorrow
+    res += [None] * (len(need) - len(res))
+    for x, r in zip(need, res):
+        g = G[x['id']]; past = now >= x['k']
+        ans = r is not None; bad += not ans; r = r or {}
+        ok += bool(r)
+        if r.get('open'): g.setdefault('o', r['open'])
+        if past:
+            c = r.get('close') or r.get('now')
+            if c: g.setdefault('c', c)
+            elif x.get('alt') and 'c' not in g and (ans or now - x['k'] > 5 * 864e5): g['c'] = x['alt']; g['alt'] = 1  # nflverse's closing line
+            if ans and ('c' not in g or 'o' not in g): g['x'] = g.get('x', 0) + 1  # looked and it isn't there; stop after four tries
+        else:
+            c = r.get('now') or x.get('alt')
+            if c and (not g.get('s') or g['s'][-1][1:] != c): g.setdefault('s', []).append([now, *c])
+    return dict(asked=len(need), answered=ok, failed=bad)
+def rec_predict(R, inp):  # adds a row only for a new game, a new app version, or a projection or line that changed
+    if not os.path.exists('index.html'): raise RuntimeError('index.html not found next to this script')
+    with tempfile.TemporaryDirectory() as d:
+        js, a, b = (os.path.join(d, n) for n in ('p.js', 'in.json', 'out.json')); open(js, 'w').write(PRED_JS); json.dump(inp, open(a, 'w'))
+        r = subprocess.run(['node', js, 'index.html', a, b], capture_output=True, text=True, timeout=300)
+        if r.returncode: raise RuntimeError('engine: ' + r.stderr.strip()[-160:])
+        O = json.load(open(b))
+    last = {}; now = NOWMS(); n = 0
+    for q in R['p']: last[(q[0], q[2])] = q
+    for z in O['rows']:
+        g = R['g'].get(z[0])
+        if not g or now > g['k'] - 60000: continue  # never after kickoff
+        q = last.get((z[0], O['version']))
+        if q and q[3:5] == z[1:3] and abs(q[5] - z[3]) < .25 and abs(q[6] - z[4]) < .25: continue
+        R['p'].append([z[0], now, O['version'], *z[1:]]); n += 1
+    R['eng'] = [O['version'], O['engine']]; return n
+def et_ms(day, tm):
+    t = tm if isinstance(tm, str) and ':' in tm else '13:00'; return int(datetime.datetime.fromisoformat(f'{day}T{t}:00').replace(tzinfo=zoneinfo.ZoneInfo('America/New_York')).timestamp() * 1000)
+iso = lambda ms: datetime.datetime.fromtimestamp(ms / 1000, datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+def build_rec_nfl(S, fetch=None):
+    g = hget(NVR + 'schedules/games.csv'); R = rec_load('nfl', S); n0 = len(R['p']); now = NOWMS(); L = []; season = {}
+    for r in g[g.season.between(S - 1, S)].itertuples():
+        k = et_ms(r.gameday, r.gametime); alt = [nz(-r.spread_line, 1), nz(r.total_line, 1), nz(r.home_moneyline), nz(r.away_moneyline)]; alt = alt if alt[0] is not None else None; hs, as_ = nz(r.home_score), nz(r.away_score)
+        if r.season == S: L.append(dict(id=str(int(r.espn)), k=k, w=int(r.week), h=hfix(r.home_team), a=hfix(r.away_team), n=r.location == 'Neutral', hs=hs, **{'as': as_}, alt=alt))
+        season.setdefault(str(r.season), []).append(dict(id=str(int(r.espn)), home=hfix(r.home_team), away=hfix(r.away_team), hs=hs, **{'as': as_}, done=hs is not None, date=iso(k), week=int(r.week), stype=2 if r.game_type == 'REG' else 3, neutral=r.location == 'Neutral', indoor=r.roof in ('dome', 'closed'), line=None, total=None, state='post' if hs is not None else 'pre'))
+    st = rec_lines(R, L, fetch); up = []
+    for x in season.get(str(S), []):
+        q = R['g'].get(x['id'], {})
+        if not x['done'] and q.get('s') and now < q['k']: x['line'], x['total'] = q['s'][-1][1:3]
+        if not x['done'] and now < q.get('k', 0) - 60000 and q['k'] - now < 9 * 864e5: up.append(x['id'])
+    n = 0
+    if up: n = rec_predict(R, dict(eff=json.load(open(os.path.join(OUT, 'eff.json'))), now=dict(year=S, events=[x for x in season[str(S)] if x['id'] in up]), season=season, nfl=up))
+    rec_save(R, n0); return dict(st, games=len(R['g']), predictions=len(R['p']), new=n)
+def cfb_games(S):
+    sc = cfb_csv(f'schedules/csv/cfb_schedules_{S}.csv', encoding='utf-8', encoding_errors='replace'); return sc[(sc.home_division == 'fbs') | (sc.away_division == 'fbs')]
+def build_rec_cfb(S, fetch=None):
+    R = rec_load('cfb', S); n0 = len(R['p']); now = NOWMS(); L = []; gs = {}; fbs = set(); conf = {}
+    for y in (S - 1, S):
+        gs[y] = []
+        try: sc = cfb_games(y)
+        except Exception:
+            if y == S: raise
+            continue
+        for r in sc.itertuples():
+            k = int(pd.Timestamp(r.start_date).timestamp() * 1000); h, a = str(int(r.home_id)), str(int(r.away_id)); hs, as_ = nz(r.home_points), nz(r.away_points); post = r.season_type != 'regular'
+            if y == S:
+                for t, dv, cf in ((h, r.home_division, r.home_conference), (a, r.away_division, r.away_conference)):
+                    if dv == 'fbs': fbs.add(t)
+                    if cf == cf and cf: conf[t] = str(cf)
+                L.append(dict(id=str(r.game_id), k=k, w=int(r.week) + (20 if post else 0), h=h, a=a, n=bool(r.neutral_site), hs=hs, **{'as': as_}, alt=None))
+            gs[y].append(dict(id=str(r.game_id), h=dict(id=h), a=dict(id=a), hs=hs, **{'as': as_}, done=hs is not None, date=iso(k), week=int(r.week), stype=3 if post else 2, neutral=bool(r.neutral_site), line=None, total=None, state='post' if hs is not None else 'pre'))
+    st = rec_lines(R, L, fetch); mk = None
+    try: mk = build_market(S, R, conf, fbs)
+    except Exception as e: st['ratings'] = str(e)[:120]
+    up = []
+    for x in gs[S]:
+        q = R['g'][x['id']]
+        if not x['done'] and q.get('s') and now < q['k']: x['line'], x['total'] = q['s'][-1][1:3]
+        if not x['done'] and now < q['k'] - 60000 and q['k'] - now < 9 * 864e5: up.append(x['id'])
+    n = 0
+    if up:
+        mf = os.path.join(OUT, 'cfb_model.json'); model = json.load(open(mf)) if os.path.exists(mf) else None; ev = [x for x in gs[S] if x['id'] in up]
+        n = rec_predict(R, dict(cfb=dict(model=model, market=mk, fbs=sorted(fbs), confOf=conf, prevGames=gs[S - 1]), mem={'cfb:sb:now': dict(t=now, d=dict(events=ev))}, cfbGames=gs[S], cfbUp=up))
+    rec_save(R, n0); return dict(st, games=len(R['g']), predictions=len(R['p']), new=n)
+# ---------- college team ratings learned from the lines of earlier games ----------
+# Used only for games that have no line yet. Settings chosen on 2016-18; it lowered the error in every later period, including 2021-25, which was not used to choose anything.
+MK = dict(lam=.05, tau=40., rho=.85, hf=2.6, w=.3)
+def market_fit(L, T, P, prevavg, asof):  # L: [(day, h, a, home implied points, away implied points, neutral)]
+    N = len(T); X = [g for g in L if g[0] < asof]; mu = (sum(g[3] + g[4] for g in X) / 2 + prevavg * 120) / (len(X) + 120) if X else prevavg; A = np.eye(2 * N) * MK['lam']; b = MK['lam'] * P; n = np.zeros(N)
+    for d, h, a, x, y, neu in X:
+        w = np.exp(-(asof - d) / MK['tau']); hf = 0 if neu else MK['hf'] / 2
+        for o, df, r in ((h, a + N, x - mu - hf), (a, h + N, y - mu + hf)): A[o, o] += w; A[df, df] += w; A[o, df] += w; A[df, o] += w; b[o] += w * r; b[df] += w * r
+        n[h] += 1; n[a] += 1
+    return np.linalg.solve(A, b), mu, n
+def market_prior(E, T, grp):  # last season's rating pulled toward the team's conference
+    N = len(T); P = np.zeros(2 * N); by = {}
+    for i, t in enumerate(T): by.setdefault(grp[t], []).append(i)
+    for c, ix in by.items():
+        k = [i for i in ix if T[i] in E]
+        if not k: continue
+        for o in (0, 1):
+            mu = np.mean([E[T[i]][o] for i in k])
+            for i in ix: P[i + o * N] = mu + (MK['rho'] * (E[T[i]][o] - mu) * (.7 if c == 'FCS' else 1) if T[i] in E else 0)
+    return P
+def build_market(S, R, conf, fbs):
+    f = os.path.join(OUT, 'market_cfb.json'); f = f if os.path.exists(f) else 'market_cfb.json'; M = json.load(open(f)); E = M['ends'].get(str(S - 1))
+    if not E: raise RuntimeError(f'no {S - 1} line ratings to start from')
+    G = R['g']; T = sorted({t for g in G.values() for t in (g['h'], g['a'])}); ix = {t: i for i, t in enumerate(T)}; grp = {t: conf.get(t, 'x') if t in fbs else 'FCS' for t in T}; P = market_prior(E['r'], T, grp); L = []; done = 0
+    for g in G.values():
+        if 'f' in g: done += 1
+        c = g.get('c')
+        if c and c[0] is not None and 'f' in g: tt = c[1] if c[1] is not None else 56.; L.append((g['k'] / 864e5, ix[g['h']], ix[g['a']], (tt - c[0]) / 2, (tt + c[0]) / 2, g['n']))
+    wk = {}
+    for g in G.values(): wk[g['w']] = min(wk.get(g['w'], 9e15), g['k'])
+    now = NOWMS(); at = sorted({w for w in wk.values() if w <= now + 9 * 864e5}); snaps = []
+    for t in at:
+        asof = t / 864e5 - .25; nd = sum('f' in g and g['k'] / 864e5 < asof for g in G.values()); nl = sum(x[0] < asof for x in L)
+        if nd >= 40 and nl < .6 * nd: continue  # not enough of this season's lines on file: leave the week out
+        x, mu, n = market_fit(L, T, P, E['avg'], asof); N = len(T); snaps.append(dict(t=int(asof * 864e5), n=nl, avg=round(mu, 2), r={t_: [round(float(x[i]), 2), round(float(x[i + N]), 2)] for i, t_ in enumerate(T)}))
+    if len(L) > 200: x, mu, n = market_fit(L, T, P, E['avg'], max(g[0] for g in L) + 1); N = len(T); M['ends'][str(S)] = dict(avg=round(mu, 2), r={t_: [round(float(x[i]), 3), round(float(x[i + N]), 3)] for i, t_ in enumerate(T)})
+    M['ends'] = {k: v for k, v in M['ends'].items() if int(k) >= S - 1}; M.update(v=1, season=S, w=MK['w'], hf=MK['hf'], lines=len(L), snaps=snaps); dump('market_cfb.json', M); return M
+def rec_seasons(): return {lg: sorted(int(f[8:12]) for f in os.listdir(OUT) if f.startswith(f'rec_{lg}_')) for lg in ('nfl', 'cfb')}
+
+for lg_, fn_ in (('nfl', build_rec_nfl), ('cfb', build_rec_cfb)):
+    try: meta['sources']['record_' + lg_] = dict(ok=True, **fn_(SEASON))
+    except Exception as ex: meta['sources']['record_' + lg_] = {'ok': False, 'note': str(ex)[:200]}
+meta['rec'] = rec_seasons()
+
 meta['sources']['participation'] = {'ok': False, 'note': 'nflverse has not published coverage participation data for this season'}
 dump('meta.json', meta)
 print(json.dumps(meta, indent=1))
