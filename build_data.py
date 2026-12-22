@@ -230,6 +230,167 @@ def build_eff():
 try: build_eff()
 except Exception as ex: meta['sources']['eff'] = {'ok': False, 'note': str(ex)[:120]}
 
+
+# ================= COLLEGE MODEL (cfbfastR play data, refreshed daily) =================
+# Opponent-adjusted ratings from points, passing, rushing and success rate, with a preseason prior built from the last two seasons, conference
+# strength and how much of last year's production returned. Settings were chosen on 2016-2020 and tested on 2021-2026.
+CFB_RAW = 'https://raw.githubusercontent.com/sportsdataverse/cfbfastR-data/main/'
+CFB_K = json.loads('''{"C": {"m": {"c0": 2.18914, "hfa": 0.96254, "pts": [0.55936, 0.59977], "ep": [1.21575, 2.66264], "er": [4.57731, 14.43684], "sr": [46.95609, 22.20345], "qb": 10.36506, "yr": -0.82722}, "t": {"c0": -0.16665, "pts": 0.43014, "ep": 1.90799, "er": 5.325, "sr": 6.07504, "plays": 0.22159}}, "ep": {"1:0": [5.396, 5.113, 4.831, 4.266, 3.925, 3.584, 3.243, 3.298, 3.108, 2.918, 2.524, 2.524, 2.524, 2.524, 2.524, 2.524, 2.524, 2.524, 2.524, 2.524, 2.524], "1:1": [5.05, 5.05, 4.529, 4.008, 3.609, 3.429, 3.249, 3.068, 1.447, 2.657, 2.458, 2.259, 2.06, 1.724, 1.389, 1.663, 1.191, 0.719, 0.247, 0.247, 0.247], "1:2": [4.707, 4.707, 4.441, 4.239, 3.832, 3.508, 3.24, 3.025, 2.676, 2.439, 2.235, 2.036, 1.791, 1.558, 1.343, 1.15, 0.874, 0.627, 0.409, 0.361, 0.361], "1:3": [4.225, 4.225, 4.225, 3.988, 3.689, 3.404, 3.109, 2.82, 2.558, 2.308, 2.069, 1.846, 1.588, 1.343, 1.119, 0.885, 0.608, 0.379, 0.077, -0.096, -0.517], "1:4": [4.044, 4.044, 4.044, 3.686, 3.374, 3.114, 2.852, 2.584, 2.343, 2.11, 1.887, 1.667, 1.404, 1.159, 0.925, 0.661, 0.392, 0.12, -0.225, -0.367, -0.58], "2:0": [5.1, 4.768, 4.345, 4.068, 3.772, 3.479, 3.157, 2.844, 2.59, 2.404, 2.169, 1.899, 1.635, 1.388, 1.194, 0.931, 0.677, 0.447, 0.173, 0.173, 0.173], "2:1": [4.647, 4.647, 4.231, 3.957, 3.665, 3.398, 3.036, 2.73, 2.479, 2.257, 2.011, 1.757, 1.502, 1.266, 1.065, 0.791, 0.466, 0.267, -0.026, -0.209, -0.209], "2:2": [4.305, 4.305, 3.993, 3.757, 3.477, 3.206, 2.891, 2.577, 2.305, 2.075, 1.855, 1.581, 1.322, 1.075, 0.835, 0.559, 0.296, 0.076, -0.219, -0.428, -0.428], "2:3": [3.755, 3.755, 3.755, 3.524, 3.263, 3.001, 2.702, 2.389, 2.132, 1.888, 1.659, 1.4, 1.137, 0.924, 0.713, 0.462, 0.163, -0.07, -0.363, -0.571, -0.968], "2:4": [3.55, 3.55, 3.55, 3.252, 2.977, 2.763, 2.481, 2.191, 1.925, 1.728, 1.506, 1.25, 1.003, 0.78, 0.56, 0.285, -0.021, -0.304, -0.591, -0.787, -1.123], "3:0": [4.563, 4.224, 3.931, 3.626, 3.325, 3.014, 2.695, 2.399, 2.102, 1.899, 1.684, 1.458, 1.253, 1.01, 0.805, 0.538, 0.266, -0.015, -0.323, -0.323, -0.323], "3:1": [3.757, 3.757, 3.567, 3.333, 3.068, 2.79, 2.485, 2.155, 1.855, 1.612, 1.391, 1.152, 0.928, 0.724, 0.527, 0.264, -0.065, -0.292, -0.587, -0.855, -0.855], "3:2": [3.447, 3.447, 3.297, 3.073, 2.859, 2.595, 2.313, 1.973, 1.668, 1.408, 1.186, 0.936, 0.701, 0.483, 0.236, -0.019, -0.26, -0.544, -0.819, -1.012, -1.012], "3:3": [3.073, 3.073, 3.073, 2.878, 2.685, 2.44, 2.148, 1.83, 1.53, 1.264, 1.048, 0.818, 0.581, 0.374, 0.174, -0.065, -0.389, -0.617, -0.94, -1.156, -1.546], "3:4": [2.828, 2.828, 2.828, 2.556, 2.349, 2.146, 1.9, 1.544, 1.216, 0.973, 0.773, 0.544, 0.32, 0.126, -0.068, -0.312, -0.631, -0.895, -1.224, -1.418, -1.858], "4:0": [3.5, 3.068, 2.915, 2.636, 2.341, 1.974, 1.647, 1.42, 0.958, 0.689, 0.478, 0.183, 0.04, -0.218, -0.413, -0.684, -0.99, -1.138, -1.314, -1.314, -1.314], "4:1": [2.268, 2.268, 2.196, 2.037, 1.838, 1.627, 1.337, 1.025, 0.597, 0.339, 0.146, -0.05, -0.245, -0.303, -0.546, -0.616, -0.851, -0.937, -1.437, -1.444, -1.444], "4:2": [2.124, 2.151, 2.082, 2.028, 1.854, 1.612, 1.314, 0.872, 0.449, 0.217, 0.046, -0.159, -0.235, -0.453, -0.567, -0.802, -0.883, -0.888, -1.299, -0.747, -0.747], "4:3": [2.088, 2.088, 2.088, 1.974, 1.857, 1.691, 1.249, 0.836, 0.382, 0.175, 0.116, -0.094, -0.289, -0.339, -0.462, -0.642, -0.886, -0.994, -1.252, -1.532, -1.532], "4:4": [2.0, 2.0, 2.0, 1.941, 1.809, 1.587, 1.286, 0.837, 0.342, 0.168, 0.06, -0.075, -0.279, -0.335, -0.497, -0.639, -0.771, -0.862, -1.106, -1.235, -1.538]}}''')
+CFB_CF = {'pts': (2, .85, .15, 10, 1), 'ep': (3, .8, .15, 10, .028), 'er': (4, .8, .15, 10, .018), 'sr': (2.2, .85, 0, 14, .0075), 'plays': (4, .6, 0, 0, 0)}  # pull to prior, carry-over, two-years-ago weight, returning-production weight, scale
+CFB_HF = {'pts': 2.6, 'ep': .03, 'er': .01, 'sr': .008, 'plays': 0}
+
+def cfb_csv(rel, **kw):
+    import urllib.request, io
+    p = path(os.path.basename(rel))
+    if not os.path.exists(p):
+        for i in range(3):
+            try:
+                with urllib.request.urlopen(CFB_RAW + rel, timeout=180) as r: b = r.read()
+                open(p, 'wb').write(b); break
+            except Exception as e:
+                if i == 2: raise
+    return pd.read_csv(p, low_memory=False, **kw)
+
+def cfb_ep(dn, ds, yl):
+    K = list(CFB_K['ep']); G = np.array([CFB_K['ep'][k] for k in K]); ix = {k: i for i, k in enumerate(K)}
+    i = np.array([ix.get(f'{int(a)}:{int(c)}', 0) for a, c in zip(np.clip(dn, 1, 4), np.digitize(np.clip(ds, 1, 20), [3, 5, 8, 11]))]); y = np.clip(yl, 0, 100) / 5; l = np.floor(y).astype(int); u = np.minimum(l + 1, 20); w = y - l
+    return G[i, l] * (1 - w) + G[i, u] * w
+
+def cfb_plays(season, G):  # one row per scrimmage play: who had the ball, yards, value, success, passer
+    d = cfb_csv(f'player_stats/csv/player_stats_{season}.csv'); d['game_id'] = d.game_id.astype(str); d = d[d.game_id.isin(G) & d.down.between(1, 4)]
+    if not len(d): return None
+    pas = d.completion_player_id.notna() | d.incompletion_player_id.notna() | d.sack_taken_player_id.notna() | d.interception_thrown_player_id.notna(); ru = d.rush_player_id.notna() & ~pas
+    x = d[pas | ru].copy(); x['pas'] = pas[pas | ru].astype(int); x['int'] = x.interception_thrown_player_id.notna().astype(int)
+    x['yd'] = np.where(x.sack_taken_stat.notna(), -x.sack_taken_stat.abs(), np.where(x.rush_yds.notna() & (x.pas == 0), x.rush_yds, x.completion_yds.fillna(0))); x['yd'] = x.yd.fillna(0).clip(-20, 99)
+    ds = x.distance.where(x.distance > 0, x.yards_to_goal).clip(1, 30); yl = x.yards_to_goal.clip(1, 99); ny = yl - x.yd; fd = x.yd >= ds; nd = np.where(fd, 1, x.down + 1); nds = np.where(fd, np.minimum(10, np.maximum(ny, 1)), ds - x.yd)
+    e0 = cfb_ep(x.down.values, ds.values, yl.values); e1 = cfb_ep(np.minimum(nd, 4), nds, ny.clip(1, 99).values); opp = -cfb_ep(np.ones(len(x)), np.full(len(x), 10), (100 - ny.clip(1, 99)).values)
+    e1 = np.where(ny <= 0, 6.97, np.where(nd > 4, opp, e1)); x['epa'] = np.where(x.int == 1, -2.0, np.clip(e1 - e0, -4.5, 4.5))
+    x['suc'] = ((x.yd >= np.select([x.down == 1, x.down == 2], [.5 * ds, .7 * ds], ds)) & (x.int == 0)).astype(int)
+    df = (x.team_score - x.opponent_score).abs(); x['live'] = ~((x.period == 2) & (df > 38) | (x.period == 3) & (df > 28) | (x.period >= 4) & (df > 22))
+    x['pid'] = x.completion_player_id.fillna(x.incompletion_player_id).fillna(x.sack_taken_player_id).fillna(x.interception_thrown_player_id)
+    x['pn'] = x.completion_player.fillna(x.incompletion_player).fillna(x.sack_taken_player).fillna(x.interception_thrown_player)
+    # the source lists the DEFENSE as the team on many sacks and interceptions: use the passer's real team
+    c = x[x.completion_player_id.notna()]; cm = c.groupby(['game_id', 'pid']).team.agg(lambda v: v.mode()[0]).to_dict(); sn = c.groupby('pid').team.agg(lambda v: v.mode()[0]).to_dict(); mt = x.groupby('game_id').team.agg(set).to_dict()
+    x['team'] = [(lambda r: r if r and r in mt[g] else t)((cm.get((g, p)) or sn.get(p)) if p == p and ps else None) for g, p, t, ps in zip(x.game_id, x.pid, x.team, x.pas)]
+    return x
+
+def build_cfb(S):
+    stp = os.path.join(OUT, 'cfb_state.json'); stp = stp if os.path.exists(stp) else 'cfb_state.json'
+    if not os.path.exists(stp): raise RuntimeError('cfb_state.json is missing')
+    ST = json.load(open(stp)); P1, P2 = ST.get(str(S - 1)), ST.get(str(S - 2))
+    if not P1: raise RuntimeError(f'no {S - 1} ratings in cfb_state.json')
+    sc = cfb_csv(f'schedules/csv/cfb_schedules_{S}.csv', encoding='utf-8', encoding_errors='replace'); sc = sc[(sc.home_division == 'fbs') | (sc.away_division == 'fbs')]
+    key = lambda n: 'SJ' if str(n).startswith('San Jos') else str(n)
+    G = {}
+    for r in sc.itertuples():
+        nn = lambda v: None if v != v else v
+        G[str(r.game_id)] = dict(id=str(r.game_id), wk=int(r.week) + (0 if r.season_type == 'regular' else 20), t=pd.Timestamp(r.start_date).timestamp() / 86400, h=str(int(r.home_id)), a=str(int(r.away_id)), hs=nn(r.home_points), **{'as': nn(r.away_points)}, neutral=bool(r.neutral_site), ch='FCS' if r.home_division != 'fbs' else (nn(r.home_conference) or 'x'), ca='FCS' if r.away_division != 'fbs' else (nn(r.away_conference) or 'x'), hn=key(r.home_team), an=key(r.away_team), hN=r.home_team, aN=r.away_team)
+    nm, name, conf = {}, {}, {}
+    for g in G.values(): nm[g['hn']] = g['h']; nm[g['an']] = g['a']; name[g['h']] = g['hN']; name[g['a']] = g['aN']; conf[g['h']] = g['ch']; conf[g['a']] = g['ca']
+    done = {k: g for k, g in G.items() if g['hs'] is not None and g['as'] is not None}
+    x = cfb_plays(S, done); M, qg, prod = {}, [], {}
+    if x is not None:
+        x['tid'] = x.team.map(lambda t: nm.get(key(t))); x = x[x.tid.notna()]; k = ['game_id', 'tid']; q = x[x.live]; p, r = q[q.pas == 1], q[q.pas == 0]; A = pd.DataFrame({'n': q.groupby(k).size(), 'np': p.groupby(k).size(), 'nr': r.groupby(k).size(), 'ep': p.groupby(k).epa.sum(), 'er': r.groupby(k).epa.sum(), 'sr': q.groupby(k).suc.sum(), 'plays': x.groupby(k).size()}).fillna(0)
+        for (g, t), a in A.iterrows():
+            if a.n >= 15: M[(g, t)] = dict(ep=a.ep / max(a.np, 8), er=a.er / max(a.nr, 8), sr=a.sr / a.n, plays=a.plays)
+        z = x[x.pas == 1].groupby(k + ['pid', 'pn']).agg(db=('epa', 'size'), e=('epa', 'sum')).reset_index()
+        qg = sorted([(done[r.game_id]['t'], r.tid, str(int(r.pid)), r.pn, int(r.db), float(r.e), r.game_id) for r in z.itertuples()])
+        for c, w, l in (('rush_player_id', 'rush_yds', 'r'), ('reception_player_id', 'reception_yds', 'c')):
+            for (t, pid), y in x[x[c].notna()].groupby(['tid', c])[w].sum().items(): prod.setdefault(t, {}).setdefault(l, {})[str(int(pid))] = max(0, int(y))
+        for r in z.groupby(['tid', 'pid']).db.sum().items(): prod.setdefault(r[0][0], {}).setdefault('p', {})[str(int(r[0][1]))] = int(r[1])
+    # returning production and transfers from the official rosters
+    ret, moves = {}, {}
+    try:
+        ro = cfb_csv(f'rosters/csv/cfb_rosters_{S}.csv'); ro = ro[ro.athlete_id.notna()]; now = {}; rn = {}
+        for r in ro.itertuples():
+            t = nm.get(key(r.team));
+            if t: now[str(int(r.athlete_id))] = t; rn[str(int(r.athlete_id))] = (f'{r.first_name} {r.last_name}', r.position)
+        for t, pr in P1.get('prod', {}).items():
+            a = b = 0
+            for l, w in (('r', .25), ('c', .35), ('p', .4)):
+                y = pr.get(l, {}); tot = sum(y.values()) or 1; a += w * sum(v for i, v in y.items() if now.get(i) == t) / tot if y else 0
+                for i, v in y.items():
+                    if now.get(i) and now[i] != t and v >= (60 if l == 'p' else 150): moves.setdefault(now[i], []).append([rn[i][0], rn[i][1] if rn[i][1] == rn[i][1] else '', t, l, int(v)]); moves.setdefault('-' + t, []).append([rn[i][0], rn[i][1] if rn[i][1] == rn[i][1] else '', now[i], l, int(v)])
+            ret[t] = a
+    except Exception as e: print('college rosters:', e)
+    T = sorted({g[s] for g in G.values() for s in ('h', 'a')} | set(P1['ends']['pts'])); I = {t: i for i, t in enumerate(T)}; N = len(T); L = sorted(done.values(), key=lambda g: g['t'])
+    arr = lambda e: np.array([e.get(t, [0, 0]) for t in T], float).T.reshape(-1) if e else None
+    prior, dat, avg0 = {}, {}, {}
+    grp = {}
+    for t, c in conf.items(): grp.setdefault(c, []).append(I[t])
+    for m, (lam, rho, r2, kr, sc_) in CFB_CF.items():
+        E1 = arr(P1['ends'][m]); E2 = arr(P2['ends'].get(m)) if P2 else None; P = rho * E1; kn = np.abs(E1[:N]) + np.abs(E1[N:]) > 0
+        for c, ts in grp.items():
+            ts = np.array(ts); kk = ts[kn[ts]]
+            if not len(kk): continue
+            for o in (0, N): mu = E1[kk + o].mean(); P[ts + o] = mu + rho * np.where(kn[ts], E1[ts + o] - mu, 0) * (.7 if c == 'FCS' else 1)
+        if r2 and E2 is not None: b = kn & (np.abs(E2[:N]) > 0) & (np.abs(E1[:N]) > 0); b = np.r_[b, b]; P = np.where(b, P + r2 * (E2 - E1), P)
+        if kr:
+            for t, v in ret.items():
+                if t in I: P[I[t]] += sc_ * kr * (v - .55)
+        prior[m] = P; avg0[m] = P1['avg'][m]; rows = []
+        for g in L:
+            a, b = (float(g['hs']), float(g['as'])) if m == 'pts' else ((M.get((g['id'], g['h'])) or {}).get(m), (M.get((g['id'], g['a'])) or {}).get(m))
+            if a is not None and b is not None: rows.append((I[g['h']], I[g['a']], a, b, 0 if g['neutral'] else CFB_HF[m] / 2, g['t']))
+        dat[m] = np.array(rows) if rows else np.zeros((0, 6))
+    def solve(m, asof):
+        D = dat[m]; D = D[D[:, 5] < asof] if len(D) else D; n = len(D); av = avg0[m] if n == 0 else (D[:, 2:4].mean() * n + avg0[m] * 120) / (n + 120)
+        if n == 0: return prior[m], av, np.zeros(N)
+        lam = CFB_CF[m][0]; h, a = D[:, 0].astype(int), D[:, 1].astype(int); A = np.zeros((2 * N, 2 * N)); b = np.zeros(2 * N)
+        for o, d, y in ((h, a + N, D[:, 2] - av - D[:, 4]), (a, h + N, D[:, 3] - av + D[:, 4])):
+            np.add.at(A, (o, o), 1); np.add.at(A, (d, d), 1); np.add.at(A, (o, d), 1); np.add.at(A, (d, o), 1); np.add.at(b, o, y); np.add.at(b, d, y)
+        A[np.diag_indices(2 * N)] += lam; c = np.zeros(N); np.add.at(c, h, 1); np.add.at(c, a, 1); return np.linalg.solve(A, b + lam * prior[m]), av, c
+    K, REP, TAU = 250, -.05, 500; Q0 = P1.get('qb', {}); T0 = P1['T0']; mains = {t: [tuple(v) for v in L_] for t, L_ in P1.get('main', {}).items()}; qn = {}
+    byq = {}
+    for t, tid, pid, pn, db, e, gid in qg: byq.setdefault(pid, []).append((t, db, e)); qn[pid] = pn
+    top = {}
+    for r in qg:
+        if (r[6], r[1]) not in top or r[4] > top[(r[6], r[1])][4]: top[(r[6], r[1])] = r
+    cur = {}
+    for r in sorted(top.values()): cur.setdefault(r[1], []).append((r[0], r[2]))
+    def val(pid, t):
+        n = e = 0.
+        if pid in Q0: w = np.exp(-(t - T0) / TAU); n = Q0[pid][0] * w; e = Q0[pid][1] * w
+        for tt, d, x_ in byq.get(pid, ()):
+            if tt < t: w = np.exp(-(t - tt) / TAU); n += w * d; e += w * x_
+        return (e + K * REP) / (n + K)
+    def qbs(t):
+        o = {}
+        for tid, c in cur.items():
+            c = [z for z in c if z[0] < t]
+            if not c: continue
+            l = [z for z in mains.get(tid, []) + c if t - z[0] < 400]; w = np.array([np.exp(-(t - z[0]) / 250) for z in l]); em = float((w * np.array([val(z[1], t) for z in l])).sum() / w.sum()); v = val(c[-1][1], t); o[tid] = (v - em, c[-1][1], sum(z[1] == c[-1][1] for z in c), len(c))
+        return o
+    C, Ct = CFB_K['C']['m'], CFB_K['C']['t']; snaps = []; weeks = {}
+    for g in G.values(): weeks[g['wk']] = min(weeks.get(g['wk'], 9e9), g['t'])
+    lastdone = max((g['t'] for g in L), default=0); cuts = sorted({v - .25 for v in weeks.values() if v - .25 <= lastdone + .5} | {lastdone + .5}); last = None
+    for t in cuts:
+        s = {m: solve(m, t) for m in CFB_CF}; q = qbs(t); o = np.zeros(N); d = np.zeros(N); v = np.zeros(N)
+        for m in ('pts', 'ep', 'er', 'sr'): o += C[m][0] * s[m][0][:N]; d += C[m][1] * s[m][0][N:]; v += Ct[m] * (s[m][0][:N] + s[m][0][N:])
+        v += Ct['plays'] * (s['plays'][0][:N] + s['plays'][0][N:]); qa = {t_: C['qb'] * z[0] for t_, z in q.items()}
+        for t_, z in qa.items(): o[I[t_]] += z
+        fc = [I[t_] for t_, c in conf.items() if c == 'FCS']
+        snaps.append(dict(t=int(t * 86400000), c=rd(Ct['c0'] + 2 * s['pts'][1], 2), avg=rd(s['pts'][1], 2), f=[rd(o[fc].mean(), 2), rd(d[fc].mean(), 2), rd(v[fc].mean(), 2)] if fc else [-12, 12, 0], r={t_: [rd(o[I[t_]], 2), rd(d[I[t_]], 2), rd(v[I[t_]], 2), int(s['pts'][2][I[t_]])] for t_ in conf})); last = (s, q)
+    s, q = last; rk = lambda m, o, hi: {t: i + 1 for i, t in enumerate(sorted([t for t in conf if conf[t] != 'FCS'], key=lambda t: (-1 if hi else 1) * s[m][0][I[t] + o]))}
+    R = dict(pO=rk('ep', 0, 1), pD=rk('ep', N, 0), rO=rk('er', 0, 1), rD=rk('er', N, 0), sO=rk('sr', 0, 1), sD=rk('sr', N, 0)); info = {}
+    for t in conf:
+        if conf[t] == 'FCS': continue
+        z = q.get(t); info[t] = dict(rk=[R[k_][t] for k_ in ('pO', 'pD', 'rO', 'rD', 'sO', 'sD')], ret=rd(ret[t], 2) if t in ret else None, qb=[qn.get(z[1], ''), z[1], z[2], z[3], rd(C['qb'] * z[0], 1)] if z else None, inn=sorted(moves.get(t, []), key=lambda m_: -m_[4])[:8], out=sorted(moves.get('-' + t, []), key=lambda m_: -m_[4])[:8])
+    dump('cfb_model.json', dict(v=1, season=S, built=int(datetime.datetime.now(datetime.timezone.utc).timestamp() * 1000), through=int(lastdone * 86400000), hfa=rd(C['hfa'] + C['yr'] * (S - 2018) / 10, 2), c0=rd(C['c0'], 2), games=len(L), plays=0 if x is None else int(len(x)), snaps=snaps, info=info, names={t: name.get(t, '') for t in {m_[2] for v_ in info.values() for m_ in v_['inn'] + v_['out']}}))
+    if len(L) > 200:  # what next season will start from
+        end = max(g['t'] for g in L) + 1; q1 = {}
+        for pid in set(Q0) | set(byq):
+            n = e = 0.
+            if pid in Q0: w = np.exp(-(end - T0) / TAU); n = Q0[pid][0] * w; e = Q0[pid][1] * w
+            for tt, d_, x_ in byq.get(pid, ()): w = np.exp(-(end - tt) / TAU); n += w * d_; e += w * x_
+            if n >= 8: q1[pid] = [rd(n, 1), rd(e, 1)]
+        ST[str(S)] = dict(T0=end, avg={m: float(s[m][1]) for m in CFB_CF}, ends={m: {t: [rd(s[m][0][I[t]], 4), rd(s[m][0][I[t] + N], 4)] for t in T} for m in CFB_CF}, qb=q1, main={t: [[rd(z[0], 1), z[1]] for z in c] for t, c in cur.items()}, prod=prod)
+        for k_ in [k_ for k_ in ST if int(k_) < S - 2]: del ST[k_]
+    dump('cfb_state.json', ST); return len(L)
+
+try: n_ = build_cfb(SEASON); meta['sources']['cfb'] = {'ok': True, 'games': n_}
+except Exception as ex: meta['sources']['cfb'] = {'ok': False, 'note': str(ex)[:160]}
+
 meta['sources']['participation'] = {'ok': False, 'note': 'nflverse has not published coverage participation data for this season'}
 dump('meta.json', meta)
 print(json.dumps(meta, indent=1))
