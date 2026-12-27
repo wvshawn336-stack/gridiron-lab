@@ -231,6 +231,66 @@ try: build_eff()
 except Exception as ex: meta['sources']['eff'] = {'ok': False, 'note': str(ex)[:120]}
 
 
+# ================= SIMULATOR TENDENCIES (sim.json) =================
+# What each team has actually done, week by week, for the parts of a game ESPN's season totals don't cover: fouls by type, explosive plays by run and pass,
+# scrambles, tempo, and how often its coach goes for it on fourth down compared with what teams normally do in the same spot.
+# Weekly rows let the app use only games played before the one being simulated. Source: nflverse play-by-play (CC BY 4.0), this season + last.
+SIM_C = ['snap', 'db', 'des', 'cp', 'x20', 'x10', 'scr', 'Opre', 'Ohold', 'Ooth', 'Dpre', 'Dcov', 'Drough', 'ST', 'tm', 'tn', 'g4n', 'g4v']
+SIM_G = dict(Opre={'False Start', 'Delay of Game', 'Illegal Formation', 'Illegal Shift', 'Illegal Motion', 'Offensive Too Many Men on Field', 'Offensive 12 On-field', 'Illegal Substitution'}, Ohold={'Offensive Holding'},
+    Dpre={'Defensive Offside', 'Neutral Zone Infraction', 'Encroachment', 'Defensive 12 On-field', 'Defensive Too Many Men on Field', 'Defensive Delay of Game'}, Dcov={'Defensive Pass Interference', 'Defensive Holding', 'Illegal Contact'})
+def sim_go(d, G):  # the league-wide chance of going for it on each fourth down (same model the app uses, before any coach adjustment)
+    n = lambda a: a.to_numpy(float); t, y, s, q, f = n(d.ydstogo), n(d.yardline_100), n(d.half_seconds_remaining), n(d.qtr), n(d.score_differential)
+    a = np.select([t <= 1, t <= 2, t <= 3, t <= 4, t <= 6, t <= 9, t <= 12], range(7), 7); z = np.select([y >= 81, y >= 66, y >= 56, y >= 46, y >= 38, y >= 31, y >= 21, y >= 11, y >= 6, y >= 3], range(10), 10)
+    e = np.select([f <= -17, f <= -9, f <= -4, f <= -1, f == 0, f <= 3, f <= 8], range(7), 7); h = np.where(q <= 2, np.where(s > 120, 0, 1), np.where(q > 4, 2, np.select([s > 900, s > 300, s > 120], [2, 3, 4], 5)))
+    m = n(d.total_line.fillna(45)) / 2 + n(d.spread_line.fillna(0)) * np.where(d.posteam == d.home_team, .5, -.5); st = np.clip((m - np.nanmean(n(d.total_line.fillna(45))) / 2) / 5, -2, 2)
+    x = G['b'] + np.array(G['a'])[a] + np.array(G['z'])[z] + np.array(G['g'])[h * 8 + e] + np.array(G['x'])[np.minimum(a, 3) * 4 + np.select([z <= 2, z <= 4, z <= 6], range(3), 3)] + st * G['s'] + (d.season_type == 'POST').to_numpy() * G['po']
+    return 1 / (1 + np.exp(-x))
+def sim_rows(d, G):  # one row per team and week
+    d = d.copy(); T = lambda c: d[c].map(fix)
+    for c in ('posteam', 'defteam', 'home_team', 'away_team', 'penalty_team'): d[c] = T(c)
+    ds = d.desc.fillna(''); pt = d.penalty_type.fillna('').astype(str); fl = (d.penalty == 1) & d.penalty_team.notna() & ~ds.str.contains('offsetting', case=False)
+    kick = d.play_type.isin(['punt', 'kickoff', 'extra_point', 'field_goal']) | ((d.special_teams_play == 1) & ~d.play_type.isin(['pass', 'run'])) | ds.str.contains('punts|kicks ', regex=True)
+    sc = d.down.notna() & d.posteam.notna() & ~kick; off = d.penalty_team == d.posteam; live = sc & d.play_type.isin(['pass', 'run']); db = live & (d.qb_dropback == 1); des = live & (d.play_type == 'run') & (d.rush_attempt == 1) & (d.qb_dropback != 1) & (d.qb_kneel != 1); cp = db & (d.complete_pass == 1); scr = db & (d.qb_scramble == 1)
+    ps = fl & sc; op, oh, dp, dc = (pt.isin(SIM_G[k]) for k in ('Opre', 'Ohold', 'Dpre', 'Dcov'))
+    F = dict(snap=sc & d.play_type.isin(['pass', 'run', 'no_play']), db=db, des=des, cp=cp, x20=cp & (d.yards_gained >= 20), x10=des & (d.yards_gained >= 10), scr=scr, Opre=ps & off & op, Ohold=ps & off & oh, Ooth=ps & off & ~op & ~oh, Dpre=ps & ~off & dp, Dcov=ps & ~off & dc, Drough=ps & ~off & ~dp & ~dc)
+    K = ['posteam', 'week']; R = pd.DataFrame({k: d[m].groupby(K).size() for k, m in F.items()})
+    x = d[live & (d.qtr <= 3) & (d.half_seconds_remaining > 130)].copy(); x['dt'] = x.game_seconds_remaining - x.groupby(['game_id', 'fixed_drive']).game_seconds_remaining.shift(-1)
+    x = x[x.dt.between(15, 50) & (x.incomplete_pass != 1) & (x.penalty != 1) & (x.score_differential.abs() <= 10)]; R['tm'] = x.groupby(K).dt.sum(); R['tn'] = x.groupby(K).size()
+    f4 = d[(d.down == 4) & d.play_type.isin(['pass', 'run', 'punt', 'field_goal']) & (d.qb_kneel != 1) & d.yardline_100.notna() & d.score_differential.notna()].copy(); p = sim_go(f4, G); f4['g4n'] = f4.play_type.isin(['pass', 'run']).astype(float) - p; f4['g4v'] = p * (1 - p); R[['g4n', 'g4v']] = f4.groupby(K)[['g4n', 'g4v']].sum()
+    st = d[fl & ~sc].groupby(['penalty_team', 'week']).size(); st.index.names = K; R['ST'] = st; R = R.fillna(0)
+    g = d.groupby('game_id').agg(h=('home_team', 'first'), a=('away_team', 'first'), w=('week', 'first'), hc=('home_coach', 'first'), ac=('away_coach', 'first')); I = {}
+    for r in g.itertuples(): I[(r.h, r.w)] = (r.a, r.hc); I[(r.a, r.w)] = (r.h, r.ac)
+    ko = d[(d.kickoff_attempt == 1) & ~ds.str.contains('onside', case=False)]; nx = d[d.down.notna() & d.yardline_100.notna() & d.posteam.notna()]; kk = []
+    for (gid, h), q in ko.groupby(['game_id', d.qtr.gt(2)]):
+        z = nx[(nx.game_id == gid) & (nx.qtr.gt(2) == h)]; pos = np.searchsorted(z.index.to_numpy(), q.index.to_numpy())
+        for i, (t, w) in zip(pos, zip(q.posteam, q.week)):
+            if i < len(z) and z.posteam.iloc[i] == t: kk.append((int(w), 100 - float(z.yardline_100.iloc[i])))
+    return R, I, kk
+def build_sim(S, frames, G):  # frames = {season: play-by-play}
+    out = dict(v=1, season=S, cols=SIM_C, through=G['through'], prev={}, wk={}, coach={}, kick={}, hc={})
+    for y in (S - 1, S):
+        d = frames.get(y)
+        if d is None: continue
+        R, I, kk = sim_rows(d, G['go'])
+        if y < S:  # last season: totals for each team's offense and for what its opponents did against it, plus each coach
+            own, opp = {}, {}
+            for (t, w), r in R.iterrows():
+                v = r[SIM_C].to_numpy(float); o, c = I[(t, w)]; own[t] = own.get(t, 0) + v; opp[o] = opp.get(o, 0) + v; q = out['coach'].setdefault(c, [0, 0]); q[0] += v[-2]; q[1] += v[-1]
+            out['prev'] = {t: [[rd(x, 2) for x in own[t]], [rd(x, 2) for x in opp[t]]] for t in own}; out['coach'] = {c: [rd(a, 2), rd(b, 2)] for c, (a, b) in out['coach'].items()}
+            if kk: out['kickPrev'] = [rd(sum(v for _, v in kk), 1), len(kk)]
+        else:
+            for (t, w), r in R.iterrows(): o, c = I[(t, w)]; out['wk'].setdefault(t, []).append([int(w), o, c] + [rd(x, 2) for x in r[SIM_C]]); out['hc'][t] = c
+            for w, v in kk: q = out['kick'].setdefault(str(w), [0, 0]); q[0] += v; q[1] += 1
+    return out
+def sim_model():  # the fourth-down model lives in index.html (GLS_SIM), so the app and this job always use the same one
+    H = open('index.html', encoding='utf-8').read(); i = H.index('const GLS_SIM = ') + 16; return json.JSONDecoder().raw_decode(H[i:])[0]
+if pbp is not None:
+    try:
+        fr = {SEASON: pbp}; pf3 = f'play_by_play_{SEASON - 1}.csv.gz'
+        if have(pf3): p3 = pd.read_csv(path(pf3), low_memory=False); fr[SEASON - 1] = p3[p3.season_type == 'REG'].reset_index(drop=True); del p3
+        fr[SEASON] = fr[SEASON].reset_index(drop=True); Q_ = build_sim(SEASON, fr, sim_model()); dump('sim.json', Q_); meta['sources']['sim'] = {'ok': True, 'teams': len(Q_['wk']), 'lastSeason': len(Q_['prev'])}; del fr
+    except Exception as ex: meta['sources']['sim'] = {'ok': False, 'note': str(ex)[:200]}
+
 # ================= COLLEGE MODEL (cfbfastR play data, refreshed daily) =================
 # Opponent-adjusted ratings from points, passing, rushing and success rate, with a preseason prior built from the last two seasons, conference
 # strength and how much of last year's production returned. Settings were chosen on 2016-2020 and tested on 2021-2026.

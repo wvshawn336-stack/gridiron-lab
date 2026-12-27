@@ -198,14 +198,14 @@ function GLsimulate(cfg, n, seed, progress) {
   function gamma(k, th) { var d = k - 1 / 3, c = 1 / Math.sqrt(9 * d); for (;;) { var x = norm(), v = 1 + c * x; if (v <= 0) continue; v = v * v * v; var u = rnd(); if (u < 1 - 0.0331 * x * x * x * x) return d * v * th; if (Math.log(u) < 0.5 * x * x + d * (1 - v + Math.log(v))) return d * v * th; } }
   function expo(m) { return -Math.log(1 - rnd()) * m; }
 
-  var F = ['pts','h1','h2','pa','cmp','py','sk','int','ptd','ra','ry','rtd','fum','plays','fga','fgm','pen','q1','q2','q3','q4','qot','dr','rzt','rztd','xp20','fd','t3a','t3c','t4a','t4c','top','peny','sky','xpm','pnt'];
+  var F = ['pts','h1','h2','pa','cmp','py','sk','int','ptd','ra','ry','rtd','fum','plays','fga','fgm','pen','q1','q2','q3','q4','qot','dr','rzt','rztd','xp20','fd','t3a','t3c','t4a','t4c','top','peny','sky','xpm','pnt','xpp','xpr'];
   var out = { n: n, drive: new Int8Array(n), ot: new Uint8Array(n), tie: new Uint8Array(n), firstScore: new Int8Array(n), maxLeadH: new Int16Array(n), maxLeadA: new Int16Array(n), home: {}, away: {} };
   F.forEach(function (f) { out.home[f] = new Float32Array(n); out.away[f] = new Float32Array(n); });
   var W = cfg.whatif || {}, GO = [[.16, .44, .75, .93, .92, .82, .85, .92], [.05, .08, .26, .72, .62, .44, .51, .59], [.01, .05, .12, .52, .52, .25, .23, .4], [.02, .03, .06, .33, .32, .09, .11, .18], [.01, .01, .03, .1, .12, .04, .04, .04], [.003, .01, .01, .03, .03, .01, .01, .01]];
 
   var T = [null, null], O = [null, null], st = [null, null], score = [0, 0];
   var poss, ball, down, togo, clock, half, gameOver, firstScorer, maxL = [0, 0], inOT, otPoss, otClock, hj = false, rz = false, cOT = false;
-  function drive(t) { st[t].dr++; rz = false; }
+  function drive(t) { if (R) nd = true; else st[t].dr++; rz = false; } // NFL: a possession counts once its first snap happens, so one that begins as time runs out isn't a drive
 
   function addScore(t, p) {
     score[t] += p; if (firstScorer < 0) firstScorer = t;
@@ -213,14 +213,14 @@ function GLsimulate(cfg, n, seed, progress) {
     if (inOT) st[t].qot += p; else if (half === 1) { if (clock > 2700) st[t].q1 += p; else st[t].q2 += p; } else { if (clock > 900) st[t].q3 += p; else st[t].q4 += p; }
     var d = score[t] - score[1 - t]; if (d > maxL[t]) maxL[t] = d;
   }
-  function kickoffTo(t) { if (cOT) { poss = t; return; } if (hj) { hj = false; return; } poss = t; ball = Math.max(15, Math.min(45, Math.round(T[t].ret + norm() * 5))); if (rnd() < 0.003) { addScore(t, 7); kickoffTo(1 - t); return; } down = 1; togo = 10; drive(t); }
+  function kickoffTo(t) { if (cOT) { poss = t; return; } if (hj) { hj = false; return; } if (R) { rz = false; return kickoffN(t); } poss = t; ball = Math.max(15, Math.min(45, Math.round(T[t].ret + norm() * 5))); if (rnd() < 0.003) { addScore(t, 7); kickoffTo(1 - t); return; } down = 1; togo = 10; drive(t); }
   function turnover(spot) { if (cOT) { poss = 1 - poss; return; } if (hj) { hj = false; return; } poss = 1 - poss; ball = Math.max(1, Math.min(99, 100 - spot)); down = 1; togo = Math.min(10, 100 - ball); drive(poss); }
   function tick(sec) {
     st[poss].top += Math.max(0, Math.min(sec, inOT ? otClock : half === 1 ? clock - 1800 : clock));
     if (inOT) { otClock -= sec; if (otClock <= 0) gameOver = true; return; }
     var before = clock; clock -= sec;
     if (half === 1 && clock <= 1800 && before > 1800) { // halftime
-      half = 2; hj = false; kickoffTo(1 - cfg._recv2); hj = true; return 'half'; // hj: the half ended on this play, so the usual change of possession is skipped
+      half = 2; hj = false; if (R) clock = 1800; kickoffTo(1 - cfg._recv2); hj = true; return 'half'; // hj: the half ended on this play, so the usual change of possession is skipped
     }
     if (clock <= 0) { clock = 0; return 'end'; }
   }
@@ -278,6 +278,7 @@ function GLsimulate(cfg, n, seed, progress) {
   }
 
   function play() {
+    if (R) return playN();
     var o = poss, d = 1 - o, P = O[o], S = st[o]; hj = false;
     // end-of-half kneel / FG
     if (secsLeft() < 6) { if (100 - ball + 17 <= P.maxFG && ball >= 60) { tryFG(o); } return tick(secsLeft() + 0.5); }
@@ -286,7 +287,7 @@ function GLsimulate(cfg, n, seed, progress) {
     if (down === 4) { var dec = fourth(o); if (dec === 'fg') { if (tryFG(o)) kickoffTo(d); return 'score'; } if (dec === 'punt') { puntFrom(o); return; } }
     S.plays++; if (ball >= 80 && !rz) { rz = true; S.rzt++; } var inRz = rz;
     // penalty
-    if (rnd() < P.pen * 1.6) { // real teams average 6.3 accepted penalties a game; this used to give 3.6
+    if (rnd() < P.pen * 1.6) { // college only: the NFL model above draws each foul type separately
       tick(6);
       if (rnd() < 0.5) { S.pen++; var y = rnd() < 0.7 ? 5 : 10; S.peny += y; ball = Math.max(1, ball - y); togo += y; return; }
       st[d].pen++; var yd = rnd() < 0.75 ? 5 : 15; st[d].peny += yd; ball = Math.min(99, ball + yd); if (yd === 15 || yd >= togo) { S.fd++; down = 1; togo = Math.min(10, 100 - ball); } else togo -= yd; return;
@@ -298,7 +299,7 @@ function GLsimulate(cfg, n, seed, progress) {
       else {
         S.pa++;
         if (rnd() < P.intr) { S['int']++; var air = 8 + expo(9); tick(7); if (rnd() < 0.035) { turnover(50); addScore(poss, 7); kickoffTo(1 - poss); return 'score'; } turnover(Math.max(1, Math.min(99, ball + air - 6 - expo(8)))); return; }
-        if (rnd() < P.cmp * (1 + (lg - 1) * 0.35)) { S.cmp++; gained = Math.round(-2 + gamma(1.25, (P.ypComp * lg * 1.1 + 2) / 1.25)); if (rnd() < P.fumRec) { S.fum++; S.py += Math.max(0, gained); tick(30); turnover(Math.min(99, ball + gained)); return; } S.py += Math.min(gained, 100 - ball); clockStops = rnd() < 0.22; if (gained >= 20) S.xp20++; }
+        if (rnd() < P.cmp * (1 + (lg - 1) * 0.35)) { S.cmp++; gained = Math.round(-2 + gamma(1.25, (P.ypComp * lg * 1.1 + 2) / 1.25)); if (rnd() < P.fumRec) { S.fum++; S.py += Math.max(0, gained); tick(30); turnover(Math.min(99, ball + gained)); return; } S.py += Math.min(gained, 100 - ball); clockStops = rnd() < 0.22; if (gained >= 20) { S.xp20++; S.xpp++; } }
         else { gained = 0; clockStops = true; }
       }
     } else {
@@ -306,7 +307,7 @@ function GLsimulate(cfg, n, seed, progress) {
       gained = Math.round(P.ypcMu + (lg - 1) * 4.2 + norm() * 3.2); if (rnd() < P.big) gained += Math.round(10 + expo(14));
       if (gained < -6) gained = -6;
       if (rnd() < P.fumRun) { S.fum++; tick(30); turnover(Math.min(99, ball + Math.max(0, gained))); return; }
-      S.ry += Math.min(gained, 100 - ball); clockStops = rnd() < 0.06; if (gained >= 10) S.xp20++;
+      S.ry += Math.min(gained, 100 - ball); clockStops = rnd() < 0.06; if (gained >= 10) { S.xp20++; S.xpr++; }
     }
     ball += gained;
     if (ball >= 100) { // touchdown
@@ -325,6 +326,127 @@ function GLsimulate(cfg, n, seed, progress) {
     return tick(secs);
   }
 
+  // ================= NFL PLAY MODEL =================
+  // Used when cfg.R (league behavior fitted from play-by-play, see GLS_SIM) is supplied. College games use the play model above, unchanged.
+  // Every play: kneel-down or last-second kick? -> pre-snap foul? -> fourth-down decision -> run or dropback -> live-ball foul? -> result -> clock.
+  // The odds of each step come from what NFL teams really did at that down, distance, field position, score and time, shifted by these two teams.
+  var R = cfg.R || null, nd = false, INV = null, X = [null, null];
+  function sig(x) { return 1 / (1 + Math.exp(-x)); }
+  function lgt(p) { p = p < 1e-4 ? 1e-4 : p > .9999 ? .9999 : p; return Math.log(p / (1 - p)); }
+  function pick(a) { return a[Math.floor(rnd() * a.length)]; }
+  function inv(T) { return T.t.map(function (F) { var a = new Int8Array(1024), j = 0; for (var i = 0; i < 1024; i++) { var u = (i + .5) / 1024; while (j < F.length - 1 && F[j] < u) j++; a[i] = T.lo + j; } return a; }); }
+  function yd(tab, th) { return tab[Math.min(1023, Math.floor((1 - Math.pow(1 - rnd(), Math.exp(th))) * 1024))]; } // th tilts the whole distribution up or down
+  if (R) INV = { cy: inv(R.cy), ry: inv(R.ry), sy: inv(R.sy) };
+  // near the goal line: first whether it scores, then yards for the plays that don't
+  function near(T, tab, G, tg, y, th) {
+    var i = 0; while (y > G[i][0]) i++; var F = T.t[tg][Math.max(0, y - 1 - T.lo)]; if (rnd() < Math.pow(Math.max(0, 1 - F), Math.exp(-(G[i][1] + th)))) return y;
+    for (var k = 0; k < 6; k++) { var g = yd(tab, G[i][2] + th); if (g < y) return g; } return y - 1;
+  }
+  // situation: down & distance, field zone, score & time — the same three classes the odds were fitted on
+  var sD, sZ, sG, sC, sE;
+  function situation(o) {
+    var y = 100 - ball, df = score[o] - score[1 - o], s = secsLeft();
+    sD = down === 1 ? (togo === 10 ? 0 : togo > 10 ? 1 : 2) : down === 2 ? (togo <= 2 ? 3 : togo <= 6 ? 4 : togo <= 10 ? 5 : 6) : down === 3 ? (togo <= 1 ? 7 : togo <= 3 ? 8 : togo <= 6 ? 9 : togo <= 10 ? 10 : 11) : togo <= 1 ? 12 : togo <= 3 ? 13 : togo <= 6 ? 14 : 15;
+    sZ = y >= 91 ? 0 : y >= 61 ? 1 : y >= 41 ? 2 : y >= 21 ? 3 : y >= 11 ? 4 : y >= 6 ? 5 : 6;
+    var b = df <= -17 ? 0 : df <= -9 ? 1 : df <= -1 ? 2 : df === 0 ? 3 : df <= 8 ? 4 : df <= 16 ? 5 : 6;
+    // trailing teams move the ball better in the second half and teams protecting a lead worse (softer coverage, safer calls)
+    sE = inOT || half === 1 ? 0 : R.resp.d[b] * R.resp.q[s > 900 ? 0 : 1];
+    if (inOT) { var po = cfg.otm === 'po' || s > 300; sG = 5 + (po ? 1 : s > 120 ? 2 : 3) * 7 + b; sC = po ? 0 : s > 120 ? 2 : 4; } // regular-season overtime has a clock too: teams hurry at the end of it
+    else if (half === 1) { sG = s > 120 ? (df <= -9 ? 0 : df >= 9 ? 2 : 1) : s > 40 ? 3 : 4; sC = s <= 120 ? 1 : 0; }
+    else { sG = 5 + (s > 900 ? 0 : s > 300 ? 1 : s > 120 ? 2 : 3) * 7 + b; sC = s <= 120 ? (df <= 0 ? 4 : 5) : s <= 300 ? (df <= 0 ? 2 : 3) : s <= 900 ? (df <= -9 ? 6 : df >= 9 ? 7 : 0) : 0; }
+  }
+  function odds(M, add) { return sig(M.b + M.d[sD] + M.z[sZ] + M.g[sG] + add); }
+  // what this offense against this defense changes, for one simulated game (after the day-to-day draws)
+  function matchup(t, b, mo, mr, mt) {
+    var L = R.rates, x = b.x || {}, Rc = Math.log(b.ypComp * Math.pow(mo, .65) / L.yc), Rr = Math.log(b.ypc * mr / L.yr), c1 = function (v, a) { return v < -a ? -a : v > a ? a : v; };
+    // explosive plays: the team-and-opponent explosive rate, moving further with the efficiency this matchup is calibrated to
+    var dc = c1(x.xc == null ? R.el.c * Rc : x.xc + R.el.c * (Rc - Math.log(x.yc / L.yc)), 1.3), dr = c1(x.xr == null ? R.el.r * Rr : x.xr + R.el.r * (Rr - Math.log(x.yr / L.yr)), 1.3);
+    var share = function (p0, d) { var e = p0 * Math.exp(d); return e / (1 - p0 + e); }, rest = function (T, x0, d, mx, R_) { var m0 = (1 - x0) * T.m + x0 * mx, s = share(x0, d); return c1(Math.log(Math.max(.35 * T.m, (m0 * Math.exp(R_) - s * mx) / (1 - s)) / T.m) / T.a, 1.1); };
+    var pm = x.pen || {}, m1 = function (k) { return pm[k] == null ? 1 : pm[k]; };
+    X[t] = { drop: lgt(b.passRate) - lgt(L.passE) + (W.runShift ? -4 * W.runShift[t] : 0), sack: lgt(b.sack) - lgt(L.sackE), int: lgt(b.intr * mt) - lgt(L.intE), cmp: lgt(Math.min(.85, b.cmp * Math.pow(mo, .35))) - lgt(L.cmpE), scr: x.scr || 0,
+      xc: dc, xr: dr, tc: rest(R.cy, R.x0.c, dc, R.cx_m, Rc), tr: rest(R.ry, R.x0.r, dr, R.rx_m, Rr), gc: c1(Rc / R.cy.a, 1), gr: c1(Rr / R.ry.a, 1),
+      fum: b.fumRun / (L.fl * 1.1) * mt, tm: x.tm || 1, go: x.go == null ? 1.5 * Math.log(b.aggr / .5) : x.go, str: c1(4.5 * (Math.exp(.9 * (Math.log(b.ypComp / L.yc) + Math.log(b.ypc / L.yr))) - 1), 2) * R.go.s + (cfg.otm === 'po' ? R.go.po : 0),
+      Opre: m1('Opre'), Ohold: m1('Ohold'), Ooth: m1('Ooth'), Drough: m1('Drough'), Dpre: m1('Dpre'), cov: m1('cov'), ST: m1('ST') }; // the defensive fouls here are the ones this offense's OPPONENT commits
+  }
+  function stFouls(k, r) { [k, r].forEach(function (t) { if (rnd() < R.pen.ST.r * X[t].ST) { st[t].pen++; st[t].peny += Math.round(pick(R.pen.ST.y)); } }); } // field position after kicks already includes them
+  function afterTD(t) { var df = score[t] - score[1 - t], q4 = !inOT && half === 2 && clock <= 900, p = q4 && R.two.q4[df] != null ? R.two.q4[df] : inOT ? 0 : R.two.base; if (rnd() < p) { if (rnd() < R.two.p) addScore(t, 2); } else if (rnd() < O[t].xp) { addScore(t, 1); st[t].xpm++; } }
+  function kickoffN(t) { // t receives
+    var k = 1 - t, lead = score[t] - score[k]; poss = t; down = 1; nd = true;
+    if (!inOT && half === 2 && clock <= 600 && lead > 0) { var p = R.ons[lead <= 8 ? 0 : lead <= 16 ? 1 : 2][clock <= 60 ? 0 : clock <= 120 ? 1 : clock <= 180 ? 2 : clock <= 300 ? 3 : 4]; if (rnd() < p) { if (rnd() < .07) { poss = k; ball = 47; } else ball = 53; togo = 10; return; } }
+    stFouls(k, t);
+    if (rnd() < R.kick.td) { addScore(t, 6); afterTD(t); return kickoffN(k); }
+    ball = Math.max(1, Math.min(99, Math.round(pick(R.kick.t) + T[t].ret - 30))); togo = Math.min(10, 100 - ball);
+  }
+  function defTD(d, sec) { addScore(d, 6); if (inOT && !cOT && score[d] > score[1 - d]) { gameOver = true; return; } afterTD(d); tick(sec); kickoffTo(1 - d); }
+  function tryFGN(o) {
+    var dist = 100 - ball + 18; st[o].fga++; var ok = rnd() < sig(R.fg.a + O[o].fgA - 8.6 - R.fg.b * dist);
+    if (ok) { st[o].fgm++; addScore(o, 3); tick(R.ct.fg + R.ct.kick); kickoffTo(1 - o); } else { tick(R.ct.fg); turnover(Math.min(80, ball - 7)); }
+  }
+  function puntN(o) {
+    var y = 100 - ball, i = y < 40 ? 0 : y < 45 ? 1 : y < 50 ? 2 : y < 55 ? 3 : y < 60 ? 4 : y < 70 ? 5 : y < 80 ? 6 : y < 90 ? 7 : 8; st[o].pnt++; stFouls(o, 1 - o);
+    if (rnd() < R.punt.td) return defTD(1 - o, R.ct.punt + R.ct.kick);
+    tick(R.ct.punt + norm() * 2); turnover(Math.max(1, Math.min(99, Math.round(pick(R.punt.t[i]) + (O[o].punt - R.rates.netP) * (i >= 5 ? 1 : i >= 3 ? .5 : .15)))));
+  }
+  function fourthN(o) {
+    var y = 100 - ball, df = score[o] - score[1 - o], s = secsLeft(), inR = y + 17 <= O[o].maxFG;
+    if (inOT && ((df < -3 && otPoss > 1) || (!inR && df < 0 && otPoss > 1))) return 'go'; // a punt would end the game
+    var G = R.go, a = togo <= 1 ? 0 : togo <= 2 ? 1 : togo <= 3 ? 2 : togo <= 4 ? 3 : togo <= 6 ? 4 : togo <= 9 ? 5 : togo <= 12 ? 6 : 7, z = y >= 81 ? 0 : y >= 66 ? 1 : y >= 56 ? 2 : y >= 46 ? 3 : y >= 38 ? 4 : y >= 31 ? 5 : y >= 21 ? 6 : y >= 11 ? 7 : y >= 6 ? 8 : y >= 3 ? 9 : 10;
+    var e = df <= -17 ? 0 : df <= -9 ? 1 : df <= -4 ? 2 : df <= -1 ? 3 : df === 0 ? 4 : df <= 3 ? 5 : df <= 8 ? 6 : 7, h = inOT ? (cfg.otm === 'po' || s > 300 ? 3 : s > 120 ? 4 : 5) : half === 1 ? (s > 120 ? 0 : 1) : s > 900 ? 2 : s > 300 ? 3 : s > 120 ? 4 : 5;
+    // longer odds on the kick (wind, cold, a weak kicker) push a team toward going for it, as if the kick were from farther away
+    var dk = y + 18 + Math.max(-4, (8.6 - O[o].fgA) / R.fg.b * .5) + (56 - O[o].maxFG) * .5, bad = dk > y + 18 && y > 20 && y < 45 ? (dk - y - 18) * .05 : 0;
+    if (rnd() < sig(G.b + G.a[a] + G.z[z] + G.g[h * 8 + e] + G.x[(a < 3 ? a : 3) * 4 + (z <= 2 ? 0 : z <= 4 ? 1 : z <= 6 ? 2 : 3)] + X[o].str + X[o].go + bad)) return 'go';
+    if (dk < 48) return 'fg'; if (dk > 72) return 'punt'; var q = (dk - 57) / 5, F4 = R.fgp, late = !inOT && half === 2 && s <= 300;
+    return rnd() < sig(F4[0] + F4[1] * q + F4[2] * q * q + ((late || inOT) && df <= 0 && df >= -3 ? F4[3] : 0) + (late && df < -3 ? F4[4] : 0) + (half === 1 && s <= 40 ? F4[5] : 0)) ? 'fg' : 'punt';
+  }
+  function offFoul(o, y) { st[o].pen++; y = Math.min(y, Math.floor(ball / 2)); st[o].peny += y; ball -= y; togo += y; }
+  function defFoul(o, y, auto) { var d = 1 - o; st[d].pen++; y = Math.min(y, Math.max(1, Math.ceil((100 - ball) / 2))); st[d].peny += y; ball += y; if (auto || y >= togo) { st[o].fd++; down = 1; togo = Math.min(10, 100 - ball); return true; } togo -= y; return false; }
+  function playN() {
+    var o = poss, d = 1 - o, P = O[o], S = st[o], x = X[o], s = secsLeft(), df = score[o] - score[d]; hj = false; if (nd) { nd = false; S.dr++; }
+    // kneel-downs: protecting a lead, or running out the half deep in your own end
+    if (!inOT && (half === 2 ? df > 0 && s <= 180 : s <= 60)) {
+      var kp = half === 2 ? R.kn2[(df > 8 ? 4 : 0) + down - 1][s <= 20 ? 0 : s <= 40 ? 1 : s <= 60 ? 2 : s <= 80 ? 3 : s <= 100 ? 4 : s <= 120 ? 5 : s <= 150 ? 6 : 7] : R.kn1[ball < 30 ? 0 : ball < 50 ? 1 : 2][s <= 10 ? 0 : s <= 20 ? 1 : s <= 30 ? 2 : s <= 45 ? 3 : 4];
+      if (rnd() < kp) { S.plays++; S.ra++; S.ry--; if (ball > 1) { ball--; togo++; } if (++down > 4) { tick(4); turnover(ball); return; } return tick(half === 1 ? s + 1 : R.ct.kneel + norm() * 6); } }
+    if (down < 4 && s <= 30 && 100 - ball <= 38 && 100 - ball + 18 <= P.maxFG + 1 && (inOT ? df <= 0 && df >= -3 : half === 1 || (df <= 0 && df >= -3)) && rnd() < R.efg[s <= 5 ? 0 : s <= 10 ? 1 : s <= 16 ? 2 : 3]) { tryFGN(o); return 'score'; }
+    var c = down === 1 ? 0 : down === 2 ? 1 : down === 3 ? (togo <= 3 ? 2 : 3) : 4, N = R.pen, u = rnd(), a1 = N.Opre.r[c] * x.Opre, a2 = a1 + N.Dpre.r[c] * x.Dpre;
+    if (u < a2) { if (u < a1) offFoul(o, Math.round(pick(N.Opre.y))); else defFoul(o, Math.round(pick(N.Dpre.y)), false); return tick(R.ct.nop * 2 * rnd()); }
+    if (down === 4) { var dec = fourthN(o); if (dec === 'fg') { tryFGN(o); return 'score'; } if (dec === 'punt') { puntN(o); return; } }
+    situation(o); var isD = rnd() < odds(R.drop, x.drop), foul = null, pr = N.Ohold.r[c] * x.Ohold; u = rnd();
+    if (u < pr) foul = 'Ohold'; else if (u < (pr += N.Ooth.r[c] * x.Ooth)) foul = 'Ooth'; else if (u < (pr += N.Drough.r[c] * x.Drough)) foul = 'Drough'; else if (isD) { if (u < (pr += N.DPI.r[c] * x.cov)) foul = 'DPI'; else if (u < pr + N.Dcov.r[c] * x.cov) foul = 'Dcov'; }
+    var fy = foul ? Math.round(pick(N[foul].y)) : 0;
+    if (foul === 'DPI') fy = Math.min(fy, 100 - ball - 1); // spot foul, no closer than the 1
+    if (foul && rnd() < N[foul].n) { // the play is wiped out
+      if (foul === 'DPI') { st[d].pen++; st[d].peny += fy; ball += fy; S.fd++; down = 1; togo = Math.min(10, 100 - ball); } else if (foul.charAt(0) === 'O') offFoul(o, fy); else defFoul(o, fy, true);
+      return tick(R.ct.nop * 2 * rnd()); }
+    S.plays++; if (ball >= 80 && !rz) { rz = true; S.rzt++; } var inRz = rz, dn0 = down, y = 100 - ball; if (dn0 === 3) S.t3a++; else if (dn0 === 4) S.t4a++;
+    var g = 0, k = 3, isP = false, fl = 0, tg = down === 1 ? 0 : down === 2 ? (togo <= 2 ? 1 : togo <= 6 ? 2 : togo <= 10 ? 3 : 4) : togo <= 1 ? 5 : togo <= 3 ? 6 : togo <= 6 ? 7 : togo <= 10 ? 8 : 9;
+    if (isD && rnd() < odds(R.sack, x.sack)) { S.sk++; k = 4; g = -Math.min(Math.round(pick(R.sky)), ball); S.sky -= g; fl = R.fum.sack; }
+    else if (isD && rnd() < odds(R.scr, x.scr)) { S.ra++; g = y <= 20 ? near(R.sy, INV.sy[0], R.sgoal, 0, y, 0) : yd(INV.sy[0], x.gr * .5); fl = R.fum.scr; if (g >= 20 && y >= 20) { S.xp20++; S.xpp++; } if (rnd() < .35) k = 2; }
+    else if (isD) { S.pa++;
+      if (rnd() < odds(R.int, x.int)) { S['int']++; if (rnd() < R.intr.td) { defTD(d, R.ct.to + R.ct.kick); return 'score'; } var iy = Math.round(pick(R.intr.t[y > 60 ? 0 : y > 30 ? 1 : 2])); tick(R.ct.to); turnover(Math.max(1, Math.min(99, iy))); return; }
+      if (rnd() < odds(R.cmp, x.cmp + sE)) { S.cmp++; isP = true; k = rnd() < R.ob[0] ? 2 : 1; fl = R.fum.rec;
+        if (y > 20 && rnd() < odds(R.xc, x.xc + sE * 1.4)) g = Math.round(pick(R.cx)); else g = y <= 20 ? near(R.cy, INV.cy[tg], R.cgoal, tg, y, x.gc + sE * .8) : yd(INV.cy[tg], x.tc + sE * .8);
+        if (g > y) g = y; if (g >= 20) { S.xp20++; S.xpp++; } }
+      else k = 0; }
+    else { S.ra++; fl = R.fum.run; if (rnd() < R.ob[1]) k = 2;
+      if (y > 10 && rnd() < odds(R.xr, x.xr + sE * 1.5)) g = Math.round(pick(R.rx)); else g = y <= 10 ? near(R.ry, INV.ry[tg], R.rgoal, tg, y, x.gr + sE) : yd(INV.ry[tg], x.tr + sE);
+      if (g > y) g = y; if (g >= 10) { S.xp20++; S.xpr++; } }
+    if (g > y) g = y; if (g < -ball) g = -ball; if ((dn0 === 2 || dn0 === 3) && togo > 1 && g >= togo && g <= togo + 2 && g < y && rnd() < R.short) g = togo - 1; // stopped just short of the marker
+    if (isP) S.py += g; else if (k !== 4 && k !== 0) S.ry += g;
+    if (fl && ball + g < 100 && rnd() < fl * x.fum) { S.fum++; if (rnd() < R.fumr.td || ball + g <= 0) { defTD(d, R.ct.to + R.ct.kick); return 'score'; } var fs = Math.round(ball + g + pick(R.fumr.t)); tick(R.ct.to); turnover(Math.max(1, Math.min(99, fs))); return; }
+    ball += g;
+    if (ball >= 100) { if (foul) { var ft = foul.charAt(0) === 'O' ? o : d; st[ft].pen++; st[ft].peny += fy; } // the flag moves to the kickoff
+      if (isP) S.ptd++; else S.rtd++; if (inRz) S.rztd++; S.fd++; if (dn0 === 3) S.t3c++; else if (dn0 === 4) S.t4c++;
+      addScore(o, 6); if (inOT && otPoss > 1 && score[o] > score[d]) { tick(1); gameOver = true; return 'score'; }
+      afterTD(o); tick(R.ct.td + R.ct.kick); kickoffTo(d); return 'score'; }
+    if (ball <= 0) { addScore(d, 2); if (inOT) { gameOver = true; return 'score'; } tick(R.ct.to); if (hj) { hj = false; return 'score'; } poss = d; ball = Math.round(T[d].ret + 5); down = 1; togo = 10; nd = true; drive(d); return 'score'; }
+    var sec = pick(R.clk[sC][k]); if (sec > 20 && k !== 0 && (sC === 0 || sC >= 6)) sec *= x.tm;
+    if (sec >= s && s > 6 && k && (sC === 1 || sC === 4) && rnd() < R.save) sec = Math.min(s - 1, 5 + rnd() * 4); // out of time after this play unless they stop the clock (timeout or spike) for one more snap
+    if (g >= togo) { S.fd++; if (dn0 === 3) S.t3c++; else if (dn0 === 4) S.t4c++; down = 1; togo = Math.min(10, 100 - ball); } else { togo -= g; down++; }
+    if (foul) { if (foul.charAt(0) === 'O') offFoul(o, fy); else defFoul(o, fy, foul === 'Drough' && fy >= 10); } // tacked on to the end of the play
+    if (down > 4) { tick(R.ct.to); turnover(ball); return; }
+    return tick(sec);
+  }
+
   var chunk = Math.max(500, Math.floor(n / 40));
   for (var g = 0; g < n; g++) {
     // per-sim latent strength draws (uncertainty in team ratings) — correlated within a game
@@ -334,9 +456,9 @@ function GLsimulate(cfg, n, seed, progress) {
       var b = t === 0 ? cfg.home : cfg.away, sg = t === 0 ? 1 : -1; T[t] = b;
       var mo = Math.exp((sg * day + norm() * 0.3162) * b.sdOff), mt = Math.exp(norm() * b.sdTO), mr = Math.exp((sg * dayR + norm() * 0.3162) * b.sdOff * 0.8);
       O[t] = { passRate: b.passRate, sack: b.sack, intr: b.intr * mt, cmp: Math.min(0.85, b.cmp * Math.pow(mo, 0.35)), ypComp: b.ypComp * Math.pow(mo, 0.65), ypcMu: b.ypc * mr + 0.25 - b.big * 24, big: b.big, fumRun: b.fumRun * mt, fumRec: b.fumRec * mt, pen: b.pen, xp: b.xp, fgA: b.fgA, maxFG: b.maxFG, punt: b.punt, aggr: b.aggr };
-      st[t] = { pts: 0, h1: 0, h2: 0, pa: 0, cmp: 0, py: 0, sk: 0, 'int': 0, ptd: 0, ra: 0, ry: 0, rtd: 0, fum: 0, plays: 0, fga: 0, fgm: 0, pen: 0, q1: 0, q2: 0, q3: 0, q4: 0, qot: 0, dr: 0, rzt: 0, rztd: 0, xp20: 0, fd: 0, t3a: 0, t3c: 0, t4a: 0, t4c: 0, top: 0, peny: 0, sky: 0, xpm: 0, pnt: 0 };
+      st[t] = { pts: 0, h1: 0, h2: 0, pa: 0, cmp: 0, py: 0, sk: 0, 'int': 0, ptd: 0, ra: 0, ry: 0, rtd: 0, fum: 0, plays: 0, fga: 0, fgm: 0, pen: 0, q1: 0, q2: 0, q3: 0, q4: 0, qot: 0, dr: 0, rzt: 0, rztd: 0, xp20: 0, fd: 0, t3a: 0, t3c: 0, t4a: 0, t4c: 0, top: 0, peny: 0, sky: 0, xpm: 0, pnt: 0, xpp: 0, xpr: 0 }; if (R) matchup(t, b, mo, mr, mt);
     }
-    score[0] = 0; score[1] = 0; maxL[0] = 0; maxL[1] = 0; firstScorer = -1; inOT = false; gameOver = false; hj = false; rz = false;
+    score[0] = 0; score[1] = 0; maxL[0] = 0; maxL[1] = 0; firstScorer = -1; inOT = false; gameOver = false; hj = false; rz = false; nd = false;
     var S0 = cfg.start;
     if (S0) { score[0] = S0.hs; score[1] = S0.as; clock = S0.clock; half = clock > 1800 ? 1 : 2; cfg._recv2 = S0.recv2 != null ? S0.recv2 : (rnd() < 0.5 ? 0 : 1);
       if (S0.kickoff) kickoffTo(S0.poss); else { poss = S0.poss; ball = S0.ball; down = S0.down; togo = S0.togo; drive(poss); } }
@@ -390,7 +512,7 @@ function GLsimulate(cfg, n, seed, progress) {
 <script>
 // ================= GRIDIRON LAB — CORE (data, models) =================
 'use strict';
-const VERSION = "10.0.0 (2026-12-22)";
+const VERSION = "10.1.0 (2026-12-27)";
 const SITE = 'https://site.api.espn.com/apis/site/v2/sports/football/nfl';
 const STAND = 'https://site.api.espn.com/apis/v2/sports/football/nfl/standings';
 const WEB = 'https://site.web.api.espn.com/apis/common/v3/sports/football/nfl';
@@ -753,11 +875,11 @@ function refreshLive() { const pre = ['sb:', 'stand', 'sum:', 'game:', 'wk:', 't
 const NV = { meta: null, teams: null, qbs: null, refs: null, players: {}, err: null };
 function nvBases() { const b = ['data/']; const h = location.hostname; if (h.endsWith('.github.io')) { const u = h.split('.')[0], r = location.pathname.split('/').filter(Boolean)[0]; if (r) b.push(`https://raw.githubusercontent.com/${u}/${r}/main/data/`); } return b; }
 async function nvFetch(name) {
-  return cached('nv:' + name, 3 * 36e5, async () => { let last; for (const b of name === 'eff.json' || name === 'cfb_model.json' ? [...nvBases(), './'] : nvBases()) { try { const r = await fetch(b + name, { cache: 'no-cache' }); if (!r.ok) throw new Error('HTTP ' + r.status); const j = await r.json(); markSrc('nflverse', true); return j; } catch (e) { last = e; } } markSrc('nflverse', false, 'Not built yet — run the GitHub data job (' + (last?.message || '') + ')'); throw last || new Error('nflverse data not found'); });
+  return cached('nv:' + name, 3 * 36e5, async () => { let last; for (const b of name === 'eff.json' || name === 'cfb_model.json' || name === 'sim.json' ? [...nvBases(), './'] : nvBases()) { try { const r = await fetch(b + name, { cache: 'no-cache' }); if (!r.ok) throw new Error('HTTP ' + r.status); const j = await r.json(); markSrc('nflverse', true); return j; } catch (e) { last = e; } } markSrc('nflverse', false, 'Not built yet — run the GitHub data job (' + (last?.message || '') + ')'); throw last || new Error('nflverse data not found'); });
 }
 async function nvLoad(parts = ['meta', 'teams']) { await Promise.all(parts.map(async p => { if (NV[p]) return; try { NV[p] = await nvFetch(p + '.json'); } catch (e) { NV.err = e.message; } })); return NV; }
 async function nvPlayers(team) { if (NV.players[team]) return NV.players[team]; try { NV.players[team] = await nvFetch(`players_${team}.json`); } catch (e) { NV.players[team] = null; } return NV.players[team]; }
-SOURCES.nflverse = { name: 'nflverse (via your GitHub data job)', host: 'github.com/nflverse', provides: 'Play-by-play EPA & success rate, drive results, situational splits, QB depth/blitz/play-action splits, FTN charting (play action, RPO, screens, motion, blitzes, drops, interception-worthy throws), weekly player logs, snap counts, Next Gen Stats, referee penalty history', auto: 'Yes — rebuilt by a scheduled GitHub Action', freq: 'Daily (nflverse updates play-by-play nightly during the season)', hist: 'This season (refs: this + last season)', limits: 'Coverage-type participation data is not published for this season; data lags games by up to a day', key: 'No key' };
+SOURCES.nflverse = { name: 'nflverse (via your GitHub data job)', host: 'github.com/nflverse', provides: 'Play-by-play EPA & success rate, drive results, situational splits, QB depth/blitz/play-action splits, FTN charting (play action, RPO, screens, motion, blitzes, drops, interception-worthy throws), weekly player logs, snap counts, Next Gen Stats, referee penalty history, simulator tendencies (fouls by type, fourth-down calls by coach, explosive runs and passes, scrambles, tempo)', auto: 'Yes — rebuilt by a scheduled GitHub Action', freq: 'Daily (nflverse updates play-by-play nightly during the season)', hist: 'This season (refs: this + last season)', limits: 'Coverage-type participation data is not published for this season; data lags games by up to a day', key: 'No key' };
 const nvAgo = () => NV.meta ? `nflverse through Week ${NV.meta.week}, built ${fmtTime(NV.meta.updated)}` : '';
 const nvMissing = what => naBox(what + ' (nflverse)', 'The daily data job hasn’t produced files yet. Once the GitHub Action has run, this fills in automatically. See Data Sources & Settings.');
 const nm = s => String(s || '').toLowerCase().replace(/[.'’]/g, '').replace(/\s+(jr|sr|ii|iii|iv|v)$/, '').trim();
@@ -972,6 +1094,41 @@ function missingStarters(depth, report, ctx = {}) {
     if (avMissing(a)) miss.push({ slot: base, label: v.label, id: s.id, name: s.name, status: a.label, av: a, next: v.ath[1]?.name || '—' }); }));
   return miss;
 }
+// ================= SIMULATION TENDENCIES — league behavior + each team's own habits for the play-by-play simulator (NFL) =================
+// GLS_SIM is fitted by sim_fit.py on real play-by-play (seasons through GLS_SIM.through; recent seasons weigh more). It holds how the league behaves, never a target:
+// nothing here sets how many penalties, punts, drives or explosive plays a game has. Those come out of the plays.
+// data/sim.json (rebuilt daily) holds each team's own habits by week. Only weeks before the game being simulated are used.
+const GLS_SIM = {"drop":{"b":0.6834,"d":[-0.966,-0.063,-1.66,-1.795,-0.91,-0.122,0.619,-2.114,0.039,1.649,2.153,1.364,-2.024,0.874,1.687,1.268],"z":[-0.467,0.207,0.199,0.024,-0.106,0.085,0.057],"g":[0.142,0.013,-0.041,1.07,1.815,0.472,0.198,0.022,0.029,-0.048,-0.127,-0.316,1.197,1.002,0.232,0.076,-0.18,-0.634,-1.158,1.294,2.509,0.857,0.103,-1.149,-2.132,-2.433,0.765,2.677,1.82,0.551,-2.689,-3.072,-2.865]},"sack":{"b":-2.7555,"d":[-0.292,-0.183,-0.384,-0.277,-0.228,-0.164,-0.14,-0.079,0.126,0.396,0.563,0.385,0.027,-0.099,-0.103,0.453],"z":[-0.358,0.178,0.151,0.026,-0.008,0.068,-0.057],"g":[-0.001,-0.092,-0.224,-0.034,0.09,0.25,0.144,-0.054,0.047,-0.108,-0.159,-0.243,0.14,0.108,0.044,-0.154,-0.145,0.018,-0.297,0.058,0.128,-0.049,0.036,0.083,0.226,-0.13,0.105,0.162,-0.136,0.048,0.113,-0.047,0.072]},"scr":{"b":-2.9309,"d":[-0.154,-0.144,-0.275,-0.195,-0.154,-0.131,-0.039,0.078,0.137,0.17,0.205,0.168,0.474,-0.002,0.019,-0.155],"z":[-0.277,-0.007,0.072,0.006,0.158,0.178,-0.13],"g":[0.127,0.023,0.019,-0.032,-0.205,-0.042,0.124,0.073,0.042,0.076,-0.055,-0.044,-0.12,0.141,0.0,0.122,0.105,-0.119,-0.152,-0.211,0.071,-0.036,0.121,0.297,0.101,-0.037,0.003,-0.096,-0.08,-0.092,0.179,-0.095,-0.206]},"int":{"b":-3.5752,"d":[-0.273,-0.175,-0.262,-0.205,-0.293,-0.254,-0.005,-0.051,-0.141,0.095,0.193,0.176,0.204,0.136,0.229,0.626],"z":[0.172,-0.019,-0.016,-0.072,-0.021,-0.05,0.007],"g":[-0.004,-0.186,-0.184,-0.023,0.067,0.153,0.074,-0.028,0.102,-0.099,-0.278,-0.189,0.177,0.209,0.005,-0.084,-0.075,-0.304,-0.189,0.157,0.195,0.061,-0.065,-0.198,-0.063,0.033,0.075,0.375,0.518,-0.068,-0.121,-0.041,-0.001]},"cmp":{"b":0.4462,"d":[0.14,0.211,0.111,0.23,0.128,0.138,0.148,0.041,-0.063,-0.192,-0.294,0.025,0.116,0.039,-0.2,-0.576],"z":[0.139,0.253,0.175,0.115,-0.022,-0.284,-0.375],"g":[0.04,0.085,0.106,-0.001,-0.341,-0.027,0.047,0.024,0.007,0.061,0.038,0.085,0.003,-0.049,0.026,-0.026,0.048,-0.021,0.092,0.061,-0.132,-0.113,-0.086,0.065,0.395,0.295,-0.02,-0.071,-0.321,-0.374,-0.041,0.052,0.092]},"rates":{"int":0.02296,"cmp":0.6445,"sack":0.06369,"drop":0.60839,"passE":0.57168,"cmpE":0.64525,"intE":0.02253,"sackE":0.06733,"yc":11.00163,"yr":4.3609,"fl":0.00813,"netP":41.88},"xc":{"b":-1.6099,"d":[-0.044,-0.41,0.102,-0.035,-0.247,-0.303,-0.359,0.15,-0.139,0.056,0.171,-0.242,0.07,0.247,0.272,0.709],"z":[-0.191,0.021,0.124,0.046,0.0,0.0,0.0],"g":[-0.021,-0.042,0.169,-0.204,0.038,-0.023,-0.022,0.078,0.167,0.136,0.037,0.176,-0.314,-0.02,0.099,0.039,0.029,0.101,0.083,-0.503,-0.142,0.003,0.006,0.117,0.044,-0.016,-0.566,-0.078,0.137,0.207,0.097,0.019,0.171]},"xr":{"b":-2.0511,"d":[-0.085,0.013,0.051,-0.152,-0.02,-0.008,0.084,-0.472,-0.059,0.032,0.213,0.656,-0.628,0.038,0.172,0.166],"z":[-0.187,0.069,0.112,0.096,-0.09,0.0,0.0],"g":[0.026,-0.005,0.052,0.126,0.471,0.007,-0.023,-0.007,0.073,0.1,0.126,0.183,0.145,0.111,0.013,0.042,0.038,0.141,-0.101,0.033,-0.13,0.161,-0.071,-0.169,-0.261,-0.338,-0.311,0.693,0.129,-0.13,-0.538,-0.361,-0.224]},"cy":{"lo":-8,"t":[[0.0009,0.0016,0.0034,0.0061,0.0099,0.0154,0.0235,0.0357,0.0546,0.0831,0.1247,0.1735,0.2426,0.3276,0.413,0.4929,0.5653,0.6497,0.6852,0.7464,0.7923,0.832,0.8678,0.9011,0.9312,0.9562,0.979,1.0],[0.0,0.0001,0.0003,0.0003,0.0029,0.0107,0.0193,0.0334,0.0543,0.085,0.1165,0.1839,0.2701,0.3564,0.4294,0.5085,0.5747,0.6583,0.7054,0.7609,0.8054,0.8385,0.8708,0.9045,0.9312,0.9488,0.9879,1.0],[0.001,0.0019,0.0037,0.006,0.0091,0.0147,0.0235,0.0371,0.0569,0.0842,0.1242,0.1802,0.2597,0.3538,0.4408,0.5311,0.5984,0.6554,0.7114,0.7598,0.8012,0.8382,0.8716,0.9031,0.9319,0.9568,0.9802,1.0],[0.001,0.0025,0.004,0.007,0.011,0.0165,0.0257,0.0374,0.0577,0.0852,0.1224,0.169,0.2399,0.3239,0.4243,0.5064,0.5837,0.6624,0.7099,0.7672,0.8109,0.8499,0.8824,0.9127,0.9396,0.9606,0.9824,1.0],[0.0009,0.0027,0.0048,0.0082,0.0115,0.0199,0.0312,0.0429,0.0622,0.0887,0.1233,0.1672,0.2373,0.3249,0.4176,0.4991,0.5725,0.6419,0.7052,0.7605,0.8043,0.8476,0.885,0.9133,0.9396,0.9663,0.9824,1.0],[0.0,0.0021,0.0029,0.0029,0.0048,0.0056,0.0133,0.0246,0.0627,0.08,0.1387,0.2028,0.3014,0.3761,0.4454,0.513,0.5845,0.6371,0.691,0.7455,0.7995,0.8316,0.8675,0.8934,0.9181,0.9463,0.9768,1.0],[0.0003,0.0004,0.0007,0.0013,0.0038,0.007,0.0129,0.0237,0.0352,0.0656,0.1115,0.1684,0.2634,0.3672,0.463,0.5409,0.6079,0.6655,0.7179,0.7666,0.8066,0.847,0.8853,0.9115,0.9367,0.9638,0.9815,1.0],[0.0004,0.0008,0.0014,0.0021,0.0038,0.0066,0.0109,0.0191,0.0337,0.0493,0.0711,0.1206,0.1789,0.2691,0.3594,0.457,0.5305,0.6029,0.6672,0.7209,0.7718,0.8153,0.8524,0.8881,0.9233,0.9511,0.9771,1.0],[0.0014,0.0016,0.0026,0.004,0.0057,0.0084,0.015,0.0225,0.0344,0.0537,0.0812,0.1121,0.1576,0.2148,0.3041,0.3803,0.4535,0.5376,0.6103,0.687,0.75,0.8023,0.8456,0.8868,0.9185,0.9502,0.9743,1.0],[0.001,0.0014,0.0036,0.0066,0.0117,0.0155,0.0222,0.0291,0.0431,0.0605,0.0862,0.1152,0.1642,0.2276,0.2947,0.3696,0.4543,0.5354,0.6143,0.6826,0.7473,0.8015,0.853,0.8888,0.9246,0.955,0.9815,1.0]],"a":0.554,"m":8.188},"ry":{"lo":-6,"t":[[0.0043,0.0087,0.0177,0.0327,0.0591,0.1028,0.1891,0.3086,0.4461,0.5861,0.709,0.8026,0.8713,0.9222,0.9603,1.0],[0.0023,0.0054,0.0134,0.0245,0.0469,0.0851,0.1926,0.3147,0.4454,0.6116,0.7332,0.8265,0.8967,0.9423,0.975,1.0],[0.0041,0.0088,0.0164,0.034,0.0658,0.1141,0.2019,0.3197,0.4747,0.6151,0.7372,0.8312,0.889,0.9389,0.9736,1.0],[0.0058,0.0115,0.0225,0.0419,0.0693,0.1128,0.2013,0.3115,0.4475,0.5868,0.7001,0.793,0.8694,0.9205,0.9637,1.0],[0.005,0.0126,0.0244,0.0427,0.0703,0.1082,0.1927,0.3014,0.4324,0.546,0.6739,0.7732,0.853,0.9143,0.9615,1.0],[0.0029,0.0051,0.0105,0.0213,0.0435,0.0863,0.2839,0.3899,0.6657,0.8051,0.8737,0.918,0.9527,0.9726,0.989,1.0],[0.0057,0.0129,0.0192,0.0359,0.0653,0.1164,0.2163,0.4037,0.5271,0.6612,0.7603,0.8379,0.8938,0.9433,0.9768,1.0],[0.0091,0.0123,0.0194,0.0369,0.0625,0.1066,0.2171,0.3326,0.4552,0.6052,0.6971,0.7906,0.8477,0.9032,0.947,1.0],[0.0126,0.0221,0.0335,0.0536,0.0873,0.1253,0.2635,0.3635,0.4849,0.5822,0.6957,0.7979,0.8657,0.9159,0.9609,1.0],[0.0093,0.0149,0.0228,0.0404,0.0643,0.0896,0.1723,0.252,0.3472,0.4515,0.5582,0.6547,0.7617,0.844,0.9268,1.0]],"a":0.904,"m":2.874},"sy":{"lo":-3,"t":[[0.0002,0.0002,0.0005,0.0012,0.0714,0.1568,0.2503,0.3429,0.4385,0.5194,0.5884,0.653,0.7141,0.7523,0.8018,0.8326,0.8615,0.8829,0.9004,0.9176,0.9262,0.9368,0.9455,0.9534,0.9607,0.9659,0.9706,0.976,0.9786,0.9825,0.9838,0.9863,0.9892,0.9908,0.9914,0.9921,0.9932,0.9944,0.9948,0.9949,0.9952,0.9956,0.9964,1.0]]},"cx":[20.0,20.0,20.0,20.0,20.8,21.0,21.0,21.4,22.0,22.0,22.4,23.0,23.0,23.6,24.0,24.2,25.0,25.1,26.0,26.1,27.0,27.5,28.0,29.0,29.8,30.6,31.5,32.5,33.7,35.0,36.5,38.2,40.2,42.7,45.5,48.8,52.9,60.3,71.2,81.5],"rx":[10.0,10.0,10.0,10.0,10.0,10.6,11.0,11.0,11.0,11.0,11.0,11.2,12.0,12.0,12.0,12.0,12.6,13.0,13.0,13.2,14.0,14.0,14.3,15.0,15.0,15.9,16.1,17.0,17.4,18.1,19.0,20.1,21.4,23.1,25.0,27.5,31.6,39.8,54.4,76.6],"cx_m":31.82,"rx_m":18.05,"x0":{"c":0.1569,"r":0.1151},"cgoal":[[2,-0.097,1.2],[5,-0.058,0.839],[10,0.031,-0.369],[15,0.207,-0.325],[20,0.696,-0.211]],"rgoal":[[1,-0.851,1.2],[2,-0.73,1.2],[5,-0.356,-0.074],[10,0.175,-0.116]],"sgoal":[[5,-0.938,1.2],[10,-0.298,0.489],[20,-0.187,-0.194]],"sky":[0.3,2.3,4.2,5.5,6.5,7.3,8.0,8.9,10.0,13.1],"fum":{"run":0.00673,"rec":0.00566,"sack":0.06565,"scr":0.0056},"intr":{"td":0.0895,"t":[[3.8,9.5,14.1,17.7,20.9,23.9,26.0,28.5,31.0,33.4,35.8,38.1,40.4,43.0,45.4,49.0,53.1,58.7,66.7,79.9],[12.2,29.0,36.5,41.0,45.5,48.9,51.9,54.0,56.5,59.1,61.5,64.1,66.7,69.5,72.7,76.3,79.8,82.1,87.7,95.7],[30.7,54.5,63.5,68.1,73.7,78.0,80.0,80.0,80.0,80.0,80.0,80.0,80.2,82.7,85.4,88.4,91.6,94.8,96.8,98.7]]},"fumr":{"td":0.0796,"t":[-28.2,-16.5,-10.1,-5.9,-3.8,-2.4,-1.3,-0.2,0.0,0.0,0.0,0.0,0.0,0.0,0.4,1.0,1.9,3.1,4.9,10.7]},"punt":{"td":0.0052,"keep":0.012,"t":[[77.2,80.0,80.0,80.0,80.3,84.0,86.2,87.4,88.7,89.8,90.7,91.0,92.0,92.7,93.7,95.0,95.8,96.5,97.8,98.6],[76.2,80.0,80.0,80.0,80.5,83.9,86.0,87.7,88.8,89.9,90.0,90.9,91.4,92.0,92.8,93.7,94.6,96.0,97.4,98.7],[70.7,79.9,80.0,80.0,81.6,84.0,85.3,86.6,87.5,88.4,89.2,90.0,90.5,91.1,92.0,92.6,93.6,94.9,96.7,98.6],[64.9,78.2,80.0,80.0,80.0,81.3,83.2,84.8,85.8,86.7,87.7,88.6,89.5,90.0,90.9,91.4,92.3,93.6,95.2,97.8],[59.6,73.2,76.6,79.2,80.0,80.0,80.1,81.4,82.5,83.7,84.7,85.9,86.8,88.0,89.2,90.0,90.9,92.4,94.8,97.3],[50.9,65.6,69.2,71.4,73.3,74.8,76.4,77.7,79.1,80.0,80.0,80.9,82.4,83.7,85.0,86.4,88.0,90.2,92.4,96.4],[41.3,55.4,59.3,61.9,63.8,65.4,66.7,68.1,69.4,70.4,71.6,72.8,74.3,75.5,76.6,78.3,79.7,81.6,84.8,90.7],[31.4,44.4,48.7,51.0,53.3,55.1,56.6,58.2,59.4,60.5,61.6,62.6,63.9,65.3,66.6,68.4,70.3,72.9,76.1,82.6],[25.2,36.1,39.2,41.4,43.3,45.2,46.4,48.2,49.5,50.3,51.6,53.0,54.0,55.0,56.4,58.3,60.2,62.2,65.4,73.8]]},"kick":{"t":[11.6,16.6,19.4,20.0,20.8,22.4,23.3,24.2,25.0,25.6,26.0,26.6,27.0,27.8,28.0,28.4,29.0,29.5,30.0,30.1,31.0,31.0,31.8,32.0,33.0,33.6,34.4,35.0,35.0,35.0,35.0,35.0,35.0,35.0,35.2,36.4,38.7,40.0,42.9,56.5],"td":0.0028,"m":30.32},"ons":[[0.99,0.81,0.19,0.01,0.0],[0.69,0.98,0.97,0.81,0.16],[0.1,0.38,0.58,0.56,0.59]],"fg":{"a":6.083,"b":0.1001},"go":{"b":-1.0416,"a":[2.128,0.719,0.148,0.463,-0.197,-0.915,-0.936,-1.411],"z":[-1.484,-1.006,-0.246,0.017,1.241,0.815,0.024,-0.208,-0.027,0.357,0.518],"g":[0.122,-0.405,-0.653,-0.8,-1.051,-0.771,-0.994,-1.046,0.128,-0.49,-0.688,-0.805,-0.754,-0.772,-1.249,-1.238,1.258,-0.021,-0.233,-0.719,-1.161,-0.841,-1.369,-1.386,2.574,1.745,0.293,-0.573,-0.691,-1.043,-1.45,-1.584,3.124,3.472,2.39,0.735,-0.499,-0.751,-1.462,-1.07,3.622,3.871,5.084,1.32,-1.537,-0.919,-1.075,0.363],"x":[-0.412,0.79,0.75,0.999,-0.819,0.555,0.481,0.503,-0.787,0.519,0.33,0.085,-0.718,-0.606,-0.723,-0.947],"s":0.142,"po":0.285},"fgp":[-0.226,-4.097,0.417,3.575,2.122,3.123],"efg":[0.808,0.24,0.009,0.0],"kn2":[[0.97,0.94,0.84,0.7,0.53,0.27,0.0,0.0],[0.94,0.95,0.73,0.66,0.12,0.0,0.0,0.0],[0.87,0.97,0.22,0.0,0.0,0.0,0.0,0.0],[0.12,0.0,0.0,0.0,0.0,0.0,0.0,0.0],[0.97,0.98,0.93,0.89,0.7,0.66,0.01,0.02],[1.0,0.98,0.95,0.91,0.45,0.06,0.0,0.0],[0.82,1.0,0.48,0.13,0.04,0.01,0.0,0.0],[0.13,0.16,0.01,0.0,0.06,0.0,0.0,0.0]],"kn1":[[0.79,0.41,0.15,0.04,0.01],[0.31,0.05,0.01,0.0,0.0],[0.0,0.0,0.0,0.0,0.0]],"clk":[[[3.0,4.0,4.0,4.0,5.0,5.0,5.0,6.0,7.0,8.0],[21.0,30.0,35.0,37.0,39.0,40.0,41.0,43.0,44.0,47.0],[18.0,27.0,31.0,33.0,35.0,36.0,38.0,39.0,41.0,44.0],[22.0,32.0,35.0,37.0,38.0,40.0,41.0,42.0,43.0,46.0],[21.0,34.0,37.0,39.0,41.0,42.0,43.0,44.0,45.0,47.0]],[[3.0,3.0,4.0,4.0,4.0,5.0,5.0,6.0,6.0,8.0],[5.0,6.0,7.0,9.0,13.0,18.0,20.0,23.0,28.0,40.0],[4.0,4.0,5.0,5.0,6.0,6.0,6.0,7.0,8.0,11.0],[4.0,5.0,6.0,8.0,13.0,20.0,24.0,32.0,38.0,43.0],[4.0,5.0,6.0,6.0,7.0,8.0,9.0,17.0,29.0,43.0]],[[3.0,3.0,4.0,4.0,5.0,5.0,5.0,6.0,6.0,8.0],[7.0,16.0,20.0,23.0,25.0,27.0,30.0,35.0,40.0,45.0],[4.0,5.0,5.0,6.0,6.0,6.0,7.0,7.0,8.0,13.0],[7.0,18.0,23.0,28.0,32.0,36.0,38.0,40.0,43.0,46.0],[6.0,12.0,23.0,27.0,31.0,34.0,38.0,41.0,43.0,46.0]],[[3.0,3.0,4.0,4.0,5.0,5.0,5.0,6.0,6.0,8.0],[5.0,7.0,9.0,15.0,33.0,42.0,43.0,45.0,46.0,48.0],[4.0,5.0,5.0,6.0,6.0,6.0,7.0,7.0,8.0,20.0],[4.0,5.0,6.0,8.0,18.0,37.0,42.0,44.0,45.0,47.0],[4.0,5.0,6.0,7.0,8.0,16.0,40.0,43.0,45.0,47.0]],[[3.0,4.0,4.0,4.0,5.0,5.0,5.0,6.0,6.0,8.0],[6.0,9.0,14.0,17.0,19.0,21.0,22.0,24.0,27.0,37.0],[4.0,5.0,5.0,5.0,6.0,6.0,7.0,7.0,8.0,11.0],[4.0,5.0,6.0,10.0,18.0,23.0,28.0,35.0,40.0,44.0],[5.0,6.0,7.0,9.0,16.0,23.0,26.0,30.0,35.0,43.0]],[[3.0,3.0,4.0,4.0,4.0,5.0,5.0,6.0,6.0,7.0],[4.0,6.0,6.0,8.0,10.0,34.0,43.0,45.0,46.0,48.0],[4.0,5.0,5.0,6.0,6.0,6.0,7.0,7.0,8.0,23.0],[4.0,4.0,5.0,5.0,7.0,35.0,44.0,45.0,46.0,47.0],[4.0,5.0,5.0,6.0,6.0,30.0,44.0,46.0,46.0,47.0]],[[3.0,4.0,4.0,4.0,5.0,5.0,5.0,6.0,6.0,8.0],[19.0,23.0,25.0,27.0,30.0,33.0,37.0,39.0,42.0,45.0],[15.0,21.0,25.0,28.0,31.0,33.0,35.0,37.0,39.0,43.0],[21.0,25.0,29.0,32.0,35.0,37.0,39.0,40.0,42.0,45.0],[22.0,30.0,34.0,37.0,39.0,41.0,42.0,44.0,45.0,47.0]],[[3.0,3.0,4.0,4.0,5.0,5.0,5.0,6.0,6.0,8.0],[21.0,35.0,38.0,40.0,41.0,43.0,44.0,45.0,46.0,48.0],[24.0,32.0,35.0,37.0,38.0,39.0,40.0,42.0,43.0,46.0],[17.0,37.0,39.0,40.0,42.0,43.0,43.0,44.0,45.0,47.0],[11.0,34.0,39.0,41.0,42.0,43.0,44.0,45.0,46.0,48.0]]],"ob":[0.205,0.055],"ct":{"punt":9.4,"fg":4.1,"to":6.6,"td":5.8,"kick":3.4,"kneel":32.7,"nop":11.4},"obsec":0,"two":{"base":0.043,"q4":{"-19":0.43,"-18":0.75,"-17":0.51,"-16":0.64,"-15":0.06,"-14":0.0,"-13":0.88,"-12":0.49,"-11":0.11,"-10":1.0,"-9":0.37,"-8":0.32,"-7":0.0,"-6":0.02,"-5":0.99,"-4":0.03,"-3":0.0,"-2":0.99,"-1":0.12,"0":0.0,"1":1.0,"2":0.02,"3":0.01,"4":0.59,"5":0.98,"6":0.01,"7":0.13,"8":0.01,"9":0.03,"10":0.08,"11":0.01,"12":0.8,"13":0.0,"14":0.07,"15":0.17,"16":0.01,"17":0.03,"18":0.0,"19":0.23,"20":0.02},"p":0.48},"pen":{"Opre":{"r":[0.01731,0.01903,0.02752,0.03267,0.0347],"n":0.999,"y":[3.0,4.7,5.0,5.0,5.0,5.0,5.0,5.0,5.0,5.0,5.0,5.0,5.0,5.0,5.0,5.0,5.0,5.0,5.0,5.1]},"Ohold":{"r":[0.01602,0.01382,0.00881,0.00792,0.00881],"n":0.833,"y":[6.1,9.7,10.0,10.0,10.0,10.0,10.0,10.0,10.0,10.0,10.0,10.0,10.0,10.0,10.0,10.0,10.0,10.0,10.0,10.1]},"Ooth":{"r":[0.00852,0.00863,0.00778,0.0093,0.00778],"n":0.6,"y":[2.4,5.0,5.0,5.0,5.1,8.9,10.0,10.0,10.0,10.0,10.0,10.0,10.0,10.6,13.1,15.0,15.0,15.0,15.0,15.8]},"Dpre":{"r":[0.00664,0.00678,0.00953,0.01282,0.00745],"n":0.99,"y":[1.0,4.0,5.0,5.0,5.0,5.0,5.0,5.0,5.0,5.0,5.0,5.0,5.0,5.0,5.0,5.0,5.0,5.0,5.0,5.6]},"DPI":{"r":[0.01013,0.01094,0.01714,0.01688,0.01349],"n":1.0,"y":[1.6,3.6,4.8,5.8,7.4,8.4,9.7,10.7,12.1,13.3,14.2,15.3,16.6,18.2,20.3,22.5,25.4,29.2,34.6,43.1]},"Dcov":{"r":[0.01114,0.01008,0.01163,0.01348,0.00915],"n":0.787,"y":[1.7,4.0,5.0,5.0,5.0,5.0,5.0,5.0,5.0,5.0,5.0,5.0,5.0,5.0,5.0,5.0,5.0,5.0,5.0,5.2]},"Drough":{"r":[0.00963,0.01054,0.00933,0.01398,0.00933],"n":0.382,"y":[1.6,4.5,5.0,5.0,6.7,9.4,12.3,14.6,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.0,15.1]},"ST":{"r":0.0448,"y":[0.0,0.0,0.8,4.5,5.0,5.0,5.0,5.1,7.7,9.9,10.0,10.0,10.0,10.0,10.0,10.0,11.0,15.0,15.0,15.0]}},"phome":{"Opre":-0.028,"Ohold":0.046,"Ooth":-0.047,"Dpre":0.051,"DPI":0.052,"Dcov":0.052,"Drough":0.042},"short":0.163,"save":0.95,"resp":{"d":[0.06,0.1,0.11,0,-0.075,-0.08,-0.055],"q":[0.5,1.0]},"through":2025,"team":{"Opre":[15,0.45,0.32,0.02446],"Ohold":[15,0.31,0,0.01354],"Ooth":[15,0,0,0.00877],"Dpre":[15,0.8,1.14,0.00856],"cov":[15,0.62,0.55,0.01476],"Drough":[15,0.43,0.35,0.01078],"ST":[15,0.72,0.3,0.01151],"xc":[25,0.68,0.31,0.13909],"xr":[25,0.69,0.79,0.1055],"scr":[15,1.31,0,0.04717],"tm":[150,0.79,0,37.87205]},"el":{"c":2.14,"r":1.59}};
+// team habit → multiplier on the league rate. [prior weight, own share carried forward, opponent share carried forward] were measured on past seasons; a habit that did not repeat has a share of 0.
+function simTend(M) {
+  const T = GLS_SIM.team, D = NV.sim, L = LG; if (!D?.cols || !T) return null; const C = {}; D.cols.forEach((c, i) => C[c] = i); const yr = M.year ?? M.wk?.y; if (yr != null && yr !== D.season) return null; // no data for that season
+  const past = M.done || M.state === 'in' || M.state === 'post', cut = M.wk?.t === 3 ? 99 : M.wk?.w != null && (past || M.year != null) ? M.wk.w : 99;
+  const now = {}, opp = {}, lgN = D.cols.map(() => 0), lgP = lgN.slice(), co = {}, add = (o, k, v, f = 1) => { const a = o[k] = o[k] || lgN.map(() => 0); v.forEach((x, i) => a[i] += f * x); };
+  Object.entries(D.wk).forEach(([t, W]) => W.forEach(r => { if (r[0] >= cut) return; const v = r.slice(3); add(now, t, v); add(opp, r[1], v); v.forEach((x, i) => lgN[i] += x); const q = co[r[2]] = co[r[2]] || [0, 0]; q[0] += v[C.g4n]; q[1] += v[C.g4v]; }));
+  Object.values(D.prev).forEach(p => p[0].forEach((x, i) => lgP[i] += x));
+  const z = lgN.map(() => 0), num = { cov: 'Dcov', xc: 'x20', xr: 'x10' }, den = { xc: 'cp', xr: 'des', scr: 'db', tm: 'tn' };
+  const est = (t, side, k) => { const n = C[num[k] || k], d = C[den[k] || 'snap'], [K] = T[k]; const a = (side ? opp : now)[t] || z, p = D.prev[t]?.[side] || z, rN = lgN[d] ? lgN[n] / lgN[d] : T[k][3], rP = lgP[d] ? lgP[n] / lgP[d] : T[k][3]; return (a[n] + .4 * p[n] + K) / (a[d] * rN + .4 * p[d] * rP + K); };
+  // is the whole league doing more or less of this than in the seasons the model was fitted on? (rule changes, points of emphasis)
+  const drift = k => { const n = C[num[k] || k], d = C[den[k] || 'snap'], K = k === 'tm' ? 4000 : 120; return (lgN[n] + .5 * lgP[n] + K) / ((lgN[d] + .5 * lgP[d]) * T[k][3] + K); };
+  const mult = (k, o, d) => Math.pow(est(o, 0, k), T[k][1]) * Math.pow(est(d, 1, k), T[k][2]) * drift(k);
+  const pc0 = Object.values(D.coach), gN = lgN[C.g4n] + .5 * sum(pc0.map(x => x[0])), gV = lgN[C.g4v] + .5 * sum(pc0.map(x => x[1])), gd = gN / (gV + 30);
+  const coach = t => { const W = D.wk[t] || [], c = (W.find(r => r[0] >= cut) || [])[2] || D.hc[t]; const a = co[c] || [0, 0], p = D.coach[c] || [0, 0], n = a[0] + .7 * p[0], v = a[1] + .7 * p[1]; return { n: c, go: gd + (n - gd * v) / (v + 7) }; };
+  let ks = D.kickPrev ? .3 * D.kickPrev[0] : 0, kn = D.kickPrev ? .3 * D.kickPrev[1] : 0; Object.entries(D.kick).forEach(([w, v]) => { if (+w < cut) { ks += v[0]; kn += v[1]; } }); const kick = (ks + 100 * GLS_SIM.kick.m) / (kn + 100) - GLS_SIM.kick.m;
+  // referee crew: holding, coverage and roughing calls differ by crew and that carries over; other fouls showed no crew effect
+  const off = (M.sum?.offs || []).find(o => /referee/i.test(o.pos)), R = off && NV.refs?.refs?.[off.name], RL = NV.refs?.league; const crew = (ks_, pw) => { if (!R || !RL) return 1; const a = sum(ks_.map(k => R.types?.[k] || 0)) * R.games, b = sum(ks_.map(k => RL.types?.[k] || 0)) * R.games; return b ? Math.pow((a + 15) / (b + 15), pw) : 1; };
+  const cr = { Ohold: crew(['Offensive Holding'], .65), cov: crew(['Defensive Pass Interference', 'Defensive Holding'], .4), Drough: crew(['Roughing the Passer', 'Unnecessary Roughness'], .5) };
+  const side = (o, d, home) => { const pen = {}, H = GLS_SIM.phome, hs = M.neutral ? 0 : home ? 1 : -1; ['Opre', 'Ohold', 'Ooth', 'Dpre', 'cov', 'Drough'].forEach(k => pen[k] = mult(k, o, d) * Math.exp(hs * (k === 'cov' ? (H.DPI + H.Dcov) / 2 : H[k])) * (cr[k] || 1)); pen.ST = Math.pow(est(o, 0, 'ST'), T.ST[1]) * drift('ST');
+    const c = coach(o); return { pen, xc: Math.log(mult('xc', o, d)), xr: Math.log(mult('xr', o, d)), scr: Math.log(mult('scr', o, d)), tm: mult('tm', o, d), go: c.go, coach: c.n }; };
+  return { h: side(M.home, M.away, true), a: side(M.away, M.home, false), kick };
+}
+// Adds league behavior and team habits to a matchup's simulator settings
+function simDress(cfg, M) {
+  if (!GLS_SIM.go) return cfg; let X = null; try { X = simTend(M); } catch (e) { console.error(e); } cfg.R = GLS_SIM;
+  [['home', 'h'], ['away', 'a']].forEach(([k, s]) => { const p = cfg[k], x = p.x = X ? X[s] : {}; if (X) { p.ret += X.kick; x.yc = p.ypComp; x.yr = p.ypc; } });
+  return cfg;
+}
+// ================= END SIMULATION TENDENCIES
+
 // Build engine parameters for OFFENSE team `o` against DEFENSE team `d`
 function sideParams(oId, dId, ctx) {
   const O = rates(TSTATS[oId].own), D = rates(TSTATS[dId].opp), K = rates(TSTATS[oId].own);
@@ -1016,7 +1173,7 @@ function buildConfig(M, W = {}) {
     if (w.blitz) { const b = w.blitz / 10; sides[opp].sack *= 1 + .12 * b; sides[opp].ypComp *= 1 + .03 * b; sides[opp].cmp *= 1 - .01 * b; }
     if (w.shell) { const b = w.shell / 10; sides[opp].ypComp *= 1 - .04 * b; sides[opp].cmp *= 1 + .015 * b; sides[opp].ypc *= 1 + .025 * b; }
     if (w.eff) { sides[s].ypComp *= 1 + w.eff / 100; sides[s].ypc *= 1 + w.eff / 100; } });
-  return { home: h, away: a, notes, otm: M.wk?.t === 3 || M.stype === 3 ? 'po' : 'nfl', whatif: { runShift: [W.side?.h?.run || 0, W.side?.a?.run || 0].map(v => v / 100) } };
+  return simDress({ home: h, away: a, notes, otm: M.wk?.t === 3 || M.stype === 3 ? 'po' : 'nfl', whatif: { runShift: [W.side?.h?.run || 0, W.side?.a?.run || 0].map(v => v / 100) } }, M);
 }
 // ----- run in a Web Worker (keeps the phone responsive) -----
 let WORKER_URL = null;
@@ -1038,7 +1195,7 @@ function summarize(r, lg = 'nfl') {
   const [hiT, loT] = lg === 'cfb' ? [62, 42] : [54, 37], sc = {}; let come = 0, hiN = 0, loN = 0; for (let i = 0; i < n; i++) { const m = mar[i], a = Math.abs(m); const k = a >= 17 ? (m > 0 ? 'blowH' : 'blowA') : a >= 9 ? (m > 0 ? 'ctrlH' : 'ctrlA') : 'close'; if (m > 0 && r.maxLeadA[i] >= 10 || m < 0 && r.maxLeadH[i] >= 10) come++; if (tot[i] >= hiT) hiN++; else if (tot[i] <= loT) loN++; const x = sc[k] || (sc[k] = { k, n: 0, h: 0, a: 0 }); x.n++; x.h += H[i]; x.a += A[i]; }
   const scripts = Object.values(sc).map(x => ({ k: x.k, p: x.n / n, h: x.h / x.n, a: x.a / x.n })).sort((x, y) => y.p - x.p), sample = Array.from({ length: Math.min(5, n) }, (_, i) => [A[i], H[i]]);
   const q = (a, ...qs) => qs.map(x => quant(a, x));
-  const st = side => { const o = r[side], m = k => mean(Array.from(o[k])); return { qs: o.q1 ? [m('q1'), m('q2'), m('q3'), m('q4'), m('qot')] : null, pts: m('pts'), med: quant(o.pts, .5), q: q(o.pts, .1, .25, .75, .9), h1: m('h1'), h2: m('h2'), pa: m('pa'), cmp: m('cmp'), py: m('py'), sk: m('sk'), int: m('int'), ptd: m('ptd'), ra: m('ra'), ry: m('ry'), rtd: m('rtd'), fum: m('fum'), plays: m('plays'), fga: m('fga'), fgm: m('fgm'), pen: m('pen'), dr: o.dr ? m('dr') : 0, rzt: o.rzt ? m('rzt') : 0, rztd: o.rztd ? m('rztd') : 0, xp20: o.xp20 ? m('xp20') : 0 }; };
+  const st = side => { const o = r[side], m = k => mean(Array.from(o[k])); return { qs: o.q1 ? [m('q1'), m('q2'), m('q3'), m('q4'), m('qot')] : null, pts: m('pts'), med: quant(o.pts, .5), q: q(o.pts, .1, .25, .75, .9), h1: m('h1'), h2: m('h2'), pa: m('pa'), cmp: m('cmp'), py: m('py'), sk: m('sk'), int: m('int'), ptd: m('ptd'), ra: m('ra'), ry: m('ry'), rtd: m('rtd'), fum: m('fum'), plays: m('plays'), fga: m('fga'), fgm: m('fgm'), pen: m('pen'), peny: m('peny'), pnt: m('pnt'), t4a: m('t4a'), xpp: o.xpp ? m('xpp') : 0, xpr: o.xpr ? m('xpr') : 0, dr: o.dr ? m('dr') : 0, rzt: o.rzt ? m('rzt') : 0, rztd: o.rztd ? m('rztd') : 0, xp20: o.xp20 ? m('xp20') : 0 }; };
   return { n, scripts, sample, come: come / n, shoot: hiN / n, slug: loN / n, hiT, loT, ph, pa: aw / n, pt: tie / n, se, ot: ot / n, blow: blow / n, close: close / n, mar, tot, marMean: mean(Array.from(mar)), marMed: quant(mar, .5), totMean: mean(Array.from(tot)), totMed: quant(tot, .5), totQ: q(tot, .1, .25, .75, .9), marQ: q(mar, .1, .25, .75, .9), h: st('home'), a: st('away'), raw: r };
 }
 // ----- player opportunity model: allocate each simulated game's team volume to players (keeps game-script correlation) -----
@@ -1280,8 +1437,8 @@ function uiSimHead({ lg, P, S, A, H, M, n, seed, warn, players }) {
   ${warn?.length ? `<details class="card"><summary>Data gaps for this run (${warn.length})</summary><p class="note">${warn.map(esc).join('<br>')}</p></details>` : ''}
   <p class="note">${n.toLocaleString()} play-by-play simulations ${tag('model')} · seed ${seed}${seed === CFG.seed ? ' (repeatable)' : ' (random run)'} · ±${f1(196 * S.se, 1)}% simulation error.</p>`;
 }
-const uiSimBox = (S, A, H) => { const r = [['Possessions', x => f1(x.dr)], ['Points per drive', x => f1(x.pts / Math.max(1, x.dr), 2)], ['Yards per play', x => f1((x.py + x.ry) / Math.max(1, x.plays), 1)], ['Explosive plays', x => f1(x.xp20)], ['Red-zone trips', x => f1(x.rzt)], ['Red-zone TD rate', x => pc(x.rztd / Math.max(.01, x.rzt), 0)], ['Pass yards (gross)', x => f1(x.py, 0)], ['Completions / attempts', x => `${f1(x.cmp, 0)} / ${f1(x.pa, 0)}`], ['Pass TD', x => f1(x.ptd)], ['Interceptions', x => f1(x.int)], ['Sacks taken', x => f1(x.sk)], ['Rush attempts', x => f1(x.ra, 0)], ['Rush yards', x => f1(x.ry, 0)], ['Rush TD', x => f1(x.rtd)], ['Fumbles lost', x => f1(x.fum)], ['Field goals made / tried', x => `${f1(x.fgm)} / ${f1(x.fga)}`], ['Penalties', x => f1(x.pen)]];
-  return `<div class="scroll"><table><thead><tr><th>Average per game</th><th>${esc(A)}</th><th>${esc(H)}</th></tr></thead><tbody>${r.map(([l, f]) => `<tr><td>${l}</td><td>${f(S.a)}</td><td>${f(S.h)}</td></tr>`).join('')}</tbody></table></div><p class="note">Explosive = passes of 20+ or runs of 10+ yards. Games are played snap by snap, so a team that falls behind throws more.</p>`; };
+const uiSimBox = (S, A, H) => { const r = [['Possessions', x => f1(x.dr)], ['Points per drive', x => f1(x.pts / Math.max(1, x.dr), 2)], ['Yards per play', x => f1((x.py + x.ry) / Math.max(1, x.plays), 1)], ['Explosive plays', x => f1(x.xp20)], ['Explosive passes / runs', x => `${f1(x.xpp)} / ${f1(x.xpr)}`], ['Punts', x => f1(x.pnt)], ['4th downs tried', x => f1(x.t4a)], ['Red-zone trips', x => f1(x.rzt)], ['Red-zone TD rate', x => pc(x.rztd / Math.max(.01, x.rzt), 0)], ['Pass yards (gross)', x => f1(x.py, 0)], ['Completions / attempts', x => `${f1(x.cmp, 0)} / ${f1(x.pa, 0)}`], ['Pass TD', x => f1(x.ptd)], ['Interceptions', x => f1(x.int)], ['Sacks taken', x => f1(x.sk)], ['Rush attempts', x => f1(x.ra, 0)], ['Rush yards', x => f1(x.ry, 0)], ['Rush TD', x => f1(x.rtd)], ['Fumbles lost', x => f1(x.fum)], ['Field goals made / tried', x => `${f1(x.fgm)} / ${f1(x.fga)}`], ['Penalties / yards', x => `${f1(x.pen)} / ${f1(x.peny, 0)}`]];
+  return `<div class="scroll"><table><thead><tr><th>Average per game</th><th>${esc(A)}</th><th>${esc(H)}</th></tr></thead><tbody>${r.map(([l, f]) => `<tr><td>${l}</td><td>${f(S.a)}</td><td>${f(S.h)}</td></tr>`).join('')}</tbody></table></div><p class="note">Explosive = passes (and quarterback scrambles) of 20+ or designed runs of 10+ yards. Games are played snap by snap, so a team that falls behind throws more.</p>`; };
 
 // ---------- MATCHUP SIMULATOR ----------
 // Shows the games of the SELECTED week (shared with Games and Predictions). A game opened from another screen brings its own week with it.
@@ -1322,7 +1479,7 @@ async function simNfl(M, n, seed, step, warn, opt = {}) {
     if (!TSTATS[M.hid] || !TSTATS[M.aid]) throw new Error('Team statistics unavailable for this matchup');
     step(.3, 'Standings & season results'); await loadStandings().catch(e => warn.push('Standings: ' + e.message));
     const year = NOW.year || new Date().getFullYear(); const season = await loadSeason(year).catch(e => { warn.push('Season results: ' + e.message); return []; });
-    await nvLoad(['meta', 'teams', 'qbs', 'refs']);
+    await nvLoad(['meta', 'teams', 'qbs', 'refs', 'sim']); if (!NV.sim) warn.push('Team tendencies (data/sim.json) didn’t load, so fouls, fourth downs and tempo use league averages.');
     step(.4, 'Injury report, depth charts & QBs'); const [sum_, rh, ra] = await Promise.all([matchupContext(M, year, warn), loadRoster(M.hid).catch(() => []), loadRoster(M.aid).catch(() => [])]); const dh = M.depth.h, da = M.depth.a;
     step(.55, 'Player stats'); const top = new Set(); if (opt.light) [dh, da].forEach(d => (d?.groups || []).forEach(g => Object.entries(g.slots).forEach(([sl, v]) => { if (/^(qb|rb|fb|hb|wr|te)/.test(sl)) v.ath.slice(0, /^rb|^te/.test(sl) ? 3 : 2).forEach(a => top.add(a.id)); }))); // background runs load only the depth-chart regulars
     const skill = [...rh, ...ra].filter(p => ['QB', 'RB', 'FB', 'WR', 'TE'].includes(p.pos) && (opt.before != null || !top.size || top.has(p.id))); const pst = opt.light && typeof nvPst === 'function' ? await nvPst([[M.home, rh], [M.away, ra]], year, opt.before) : {}; const pr = await pool(opt.light && Object.keys(pst).length > 12 ? [] : skill, 6, p => loadPlayer(p.id), p => step(.55 + p * .2, 'Player stats ' + Math.round(p * 100) + '%')); if (pr.length) skill.forEach((p, i) => { if (pr[i] && !pr[i].__err) pst[p.id] = pr[i]; });
@@ -1455,8 +1612,8 @@ async function simDrivers() {
   const el = $('drivers'); if (!el) return; const S = SIMST, M = S.M; const n = 4000, seed = S.seed; const cfg0 = S.cfg;
   const clone = c => JSON.parse(JSON.stringify(c)); const marg = r => { let s = 0; for (let i = 0; i < r.n; i++) s += r.home.pts[i] - r.away.pts[i]; return s / r.n; };
   try { const base = marg(await runSim(cfg0, n, seed)); const out = [];
-    const tests = [['h', 'passing offense', { cmp: LG.cmpP, ypComp: LG.ypComp, sack: LG.sackR }], ['h', 'running game', { ypc: LG.ypc, big: LG.bigRun }], ['h', 'turnover tendencies', { intr: LG.intR, fumRun: LG.flR * 1.1, fumRec: LG.flR * 1.1 }], ['a', 'passing offense', { cmp: LG.cmpP, ypComp: LG.ypComp, sack: LG.sackR }], ['a', 'running game', { ypc: LG.ypc, big: LG.bigRun }], ['a', 'turnover tendencies', { intr: LG.intR, fumRun: LG.flR * 1.1, fumRec: LG.flR * 1.1 }]];
-    for (const [sd, lab, set] of tests) { const c = clone(cfg0); Object.assign(sd === 'h' ? c.home : c.away, set); const d = base - marg(await runSim(c, n, seed)); out.push({ team: sd === 'h' ? M.home : M.away, lab: `${sd === 'h' ? M.home : M.away} ${lab} vs ${sd === 'h' ? M.away : M.home} defense`, home: d }); if ($('drivers')) $('drivers').innerHTML = `<div class="note">Measuring… ${out.length}/9</div>`; }
+    const tests = [['h', 'passing offense', { cmp: LG.cmpP, ypComp: LG.ypComp, sack: LG.sackR, _x: 'xc' }], ['h', 'running game', { ypc: LG.ypc, big: LG.bigRun, _x: 'xr' }], ['h', 'turnover tendencies', { intr: LG.intR, fumRun: LG.flR * 1.1, fumRec: LG.flR * 1.1 }], ['a', 'passing offense', { cmp: LG.cmpP, ypComp: LG.ypComp, sack: LG.sackR, _x: 'xc' }], ['a', 'running game', { ypc: LG.ypc, big: LG.bigRun, _x: 'xr' }], ['a', 'turnover tendencies', { intr: LG.intR, fumRun: LG.flR * 1.1, fumRec: LG.flR * 1.1 }]];
+    for (const [sd, lab, set] of tests) { const c = clone(cfg0); { const p = sd === 'h' ? c.home : c.away; Object.assign(p, set); if (set._x && p.x) p.x[set._x] = null; } const d = base - marg(await runSim(c, n, seed)); out.push({ team: sd === 'h' ? M.home : M.away, lab: `${sd === 'h' ? M.home : M.away} ${lab} vs ${sd === 'h' ? M.away : M.home} defense`, home: d }); if ($('drivers')) $('drivers').innerHTML = `<div class="note">Measuring… ${out.length}/9</div>`; }
     { const c = clone(cfg0); [c.home, c.away].forEach(p => Object.assign(p, { fgA: 8.6, punt: LG.netP, ret: 30, xp: LG.xpP })); out.push({ lab: 'Kicking, punting & returns (both teams)', home: base - marg(await runSim(c, n, seed)) }); }
     if (!M.neutral) { const hf = S.final?.fx.find(x => x.lab === 'Home field'); if (hf) out.push({ lab: `${M.home} home field`, home: hf.dm }); }
     (S.final?.fx || []).filter(x => x.kind === 'personnel' && / QB\b/.test(x.lab)).forEach(x => out.push({ lab: x.lab, home: x.dm }));
@@ -1484,8 +1641,8 @@ function venueBlock(M) {
   <tr><td>Away travel</td><td>${M.travel != null ? `≈${M.travel.toLocaleString()} miles from ${esc(M.awayCity)} (straight line)` : '—'}</td></tr><tr><td>Rest days</td><td>${esc(M.away)} ${M.rest.a ?? '—'} · ${esc(M.home)} ${M.rest.h ?? '—'}${M.rest.a != null && M.rest.h != null ? ` (${esc(M.home)} ${sgn(M.rest.h - M.rest.a, 0)})` : ''}</td></tr></tbody></table></div>
   <p class="note">Weather enters the simulator only through generic adjustments (wind over 12 mph cuts passing efficiency and field-goal range; precipitation raises fumbles). Team- and player-specific weather splits are not publicly available here. Wind direction relative to the field needs stadium orientation, which isn’t in these sources. Rest is applied by its measured effect (about 0.14 points per extra day). Travel was tested on past seasons and didn’t improve predictions, so it’s shown for context only.</p>`;
 }
-function inputsTable(c, M) { const k = [['Pass rate (dropbacks)', 'passRate', pc], ['Completion %', 'cmp', pc], ['Yards/completion', 'ypComp', f1], ['Sack rate', 'sack', pc], ['INT rate', 'intr', v => pc(v, 2)], ['Yards/carry', 'ypc', v => f1(v, 2)], ['Explosive-run rate', 'big', pc], ['Fumble-lost rate/play', 'fumRun', v => pc(v, 2)], ['Penalty rate/play', 'pen', pc], ['XP %', 'xp', pc], ['FG curve intercept', 'fgA', v => f1(v, 2)], ['Max FG try (yds)', 'maxFG', v => f1(v, 0)], ['Net punt', 'punt', f1], ['Avg start after kickoff', 'ret', f1], ['4th-down aggressiveness', 'aggr', v => f1(v, 2)], ['Rating uncertainty (SD)', 'sdOff', v => f1(v, 3)]];
-  return `<p class="note">Each row is the offense’s rate blended with the opposing defense’s allowed rate, each shrunk toward league average by sample size (EPA is not used, so nothing is double-counted with points). ${c.notes.map(esc).join(' ')}</p><div class="scroll"><table><thead><tr><th>Engine input</th><th>${esc(M.away)} O</th><th>${esc(M.home)} O</th></tr></thead><tbody>${k.map(([l, x, f]) => `<tr><td>${l}</td><td>${f(c.away[x])}</td><td>${f(c.home[x])}</td></tr>`).join('')}</tbody></table></div>`; }
+function inputsTable(c, M) { const k = [['Pass rate (dropbacks)', 'passRate', pc], ['Completion %', 'cmp', pc], ['Yards/completion', 'ypComp', f1], ['Sack rate', 'sack', pc], ['INT rate', 'intr', v => pc(v, 2)], ['Yards/carry', 'ypc', v => f1(v, 2)], ['Explosive-pass habit vs league', c => c.x?.xc == null ? '—' : sgn((Math.exp(c.x.xc) - 1) * 100, 0) + '%'], ['Explosive-run habit vs league', c => c.x?.xr == null ? '—' : sgn((Math.exp(c.x.xr) - 1) * 100, 0) + '%'], ['Fumble-lost rate/play', 'fumRun', v => pc(v, 2)], ['Pre-snap fouls vs league', c => c.x?.pen ? sgn((c.x.pen.Opre - 1) * 100, 0) + '%' : '—'], ['Holding vs league', c => c.x?.pen ? sgn((c.x.pen.Ohold - 1) * 100, 0) + '%' : '—'], ['Coverage fouls drawn vs league', c => c.x?.pen ? sgn((c.x.pen.cov - 1) * 100, 0) + '%' : '—'], ['Time between snaps vs league', c => c.x?.tm ? sgn((c.x.tm - 1) * 100, 0) + '%' : '—'], ['XP %', 'xp', pc], ['FG curve intercept', 'fgA', v => f1(v, 2)], ['Max FG try (yds)', 'maxFG', v => f1(v, 0)], ['Net punt', 'punt', f1], ['Avg start after kickoff', 'ret', f1], ['Coach’s 4th-down odds vs league', c => c.x?.go != null ? '×' + f1(Math.exp(c.x.go), 2) : '×' + f1(Math.pow(c.aggr / .5, 1.5), 2)], ['Rating uncertainty (SD)', 'sdOff', v => f1(v, 3)]];
+  return `<p class="note">Each row is the offense’s rate blended with the opposing defense’s allowed rate, each shrunk toward league average by sample size (EPA is not used, so nothing is double-counted with points). ${c.notes.map(esc).join(' ')}</p><div class="scroll"><table><thead><tr><th>Engine input</th><th>${esc(M.away)} O</th><th>${esc(M.home)} O</th></tr></thead><tbody>${k.map(([l, x, f]) => `<tr><td>${l}</td><td>${typeof x === 'function' ? x(c.away) : f(c.away[x])}</td><td>${typeof x === 'function' ? x(c.home) : f(c.home[x])}</td></tr>`).join('')}</tbody></table></div>`; }
 function regressionTeam(id) {
   const t = TBYID[id], s = STANDINGS?.[t.abbr], O = rates(TSTATS[id].own), D = rates(TSTATS[id].opp); const L = LG; const items = [];
   if (s) { const g = s.w + s.l + s.t, pw = pyth(s.pf, s.pa, g); if (pw != null && Math.abs(s.w - pw) >= 1.5) items.push([`Record vs points: ${s.w} wins vs ${f1(pw)} Pythagorean`, s.w > pw ? 'Likely to cool' : 'Better than record']); }
@@ -1894,7 +2051,7 @@ function liveSimForm(g) {
 }
 async function liveSimRun(g) {
   const out = $('lsOut'), b = $('lsGo'); b.disabled = true; b.textContent = 'Loading team data…';
-  try { await Promise.all([loadTeamStats(g.hid), loadTeamStats(g.aid)]); loadLeague().then(computeLeague).catch(() => {}); computeLeague();
+  try { await Promise.all([loadTeamStats(g.hid), loadTeamStats(g.aid), nvLoad(['sim'])]); loadLeague().then(computeLeague).catch(() => {}); computeLeague();
     const M = SIMST.M && SIMST.M.eventId === g.id ? SIMST.M : { hid: g.hid, aid: g.aid, home: g.home, away: g.away, neutral: g.neutral, indoor: true, miss: { h: [], a: [] }, backupQB: {}, qbOutInj: {} };
     const v = id => +$(id).value; const q = v('lsQ'), clock = Math.max(1, (4 - q) * 900 + v('lsM') * 60 + v('lsS'));
     const possH = $('lsP').value === 'h', pt = possH ? g.home : g.away, yd = clamp(v('lsY'), 1, 50); const ball = $('lsSide').value === pt ? yd : 100 - yd;
@@ -5867,7 +6024,7 @@ function vsActual(M) { const rows = gcTeamRows(M), by = l => rows.find(r => r.la
   ['h', 'a'].forEach(s => { const o = gcOpp(s), ca = V('Comp / att', s)?.p, t3 = V('3rd-down conversions', s)?.p, t4 = V('4th-down conversions', s)?.p, rz = V('Red zone (TD–trips)', s)?.p, pn = gcPair(T[s].totalPenaltiesYards?.d), sy = gcPair(T[s].sacksYardsLost?.d), fg = pair(s, 'kicking', 'FG'); const v = l => V(l, s)?.v ?? null;
     const ptd = col(s, 'passing', 'TD'), rtd = col(s, 'rushing', 'TD'), int = raw(s, 'interceptions') ?? col(s, 'passing', 'INT');
     out[s] = { pts: M[s].score, td: ptd != null && rtd != null ? ptd + rtd : A.ok ? A[s]?.offTD ?? null : null, ptd, rtd, fgm: fg ? fg[0] : box(s) && M.cats.kicking?.labels[s] ? 0 : null, fga: fg ? fg[1] : null, ty: v('Total yards'), plays: v('Total plays'), ypp: v('Yards per play'), np: v('Passing yards (net)'), cmp: ca?.[0] ?? null, att: ca?.[1] ?? null, cp: ca?.[1] ? ca[0] / ca[1] : null, ry: v('Rushing yards'), ra: v('Rushing attempts'), ypc: v('Yards per rush'), fd: v('First downs'), ex: v('Explosive plays'),
-      t3c: t3?.[0] ?? null, t3a: t3?.[1] ?? null, t3p: t3?.[1] ? t3[0] / t3[1] : null, t4c: t4?.[0] ?? null, t4a: t4?.[1] ?? null, t4p: t4?.[1] ? t4[0] / t4[1] : null, rztd: rz?.[0] ?? null, rzt: rz?.[1] ?? null, rzp: rz?.[1] ? rz[0] / rz[1] : null, top: v('Time of possession'), dr: v('Drives'), pnt: col(s, 'punting', 'NO'),
+      t3c: t3?.[0] ?? null, t3a: t3?.[1] ?? null, t3p: t3?.[1] ? t3[0] / t3[1] : null, t4c: t4?.[0] ?? null, t4a: t4?.[1] ?? null, t4p: t4?.[1] ? t4[0] / t4[1] : null, rztd: rz?.[0] ?? null, rzt: rz?.[1] ?? null, rzp: rz?.[1] ? rz[0] / rz[1] : null, top: v('Time of possession'), dr: v('Drives'), pnt: col(s, 'punting', 'NO') ?? (box(s) && (M.cats.punting || (M.plays.length && !M.plays.some(p => p.off === s && /\bpunts\b/.test(p.text)))) ? 0 : null),
       to: v('Turnovers'), int, fum: v('· fumbles lost'), pen: pn?.[0] ?? null, peny: pn?.[1] ?? null, sk: sy ? sy[0] : col(o, 'defensive', 'SACKS'), sky: sy ? sy[1] : null, dtk: col(s, 'defensive', 'TOT'), dtfl: col(s, 'defensive', 'TFL'), dpd: col(s, 'defensive', 'PD'), dtd: V('Defensive / ST touchdowns', s)?.v ?? null }; });
   ['h', 'a'].forEach(s => { const o = out[gcOpp(s)]; Object.assign(out[s], { pa: o.pts, ya: o.ty, dsk: o.sk, dint: o.int, dfr: o.fum, tk: o.to }); }); return out; }
 // forced fumbles are only in the play text ("FUMBLES (J.Smith)"); used only when every forced fumble in the game can be tied to exactly one defender
@@ -6004,8 +6161,8 @@ function vsReport(el, C, S, F, redraw) { const T = vsFilters(el, C, F, redraw), 
      <div class="card"><b>Are the simulated ranges realistic?</b><p class="note">8 in 10 real results should land inside the simulated range.</p>${cv.map(([D, c]) => `<div class="vsm"><span>${esc(D.lab)} <span class="note">${c.n} team-games</span></span><b class="${enough && c.p < .7 ? 'bad' : enough && c.p > .9 ? 'warn' : ''}">${pc(c.p, 0)}${enough && c.p < .7 ? ' · too narrow' : enough && c.p > .9 ? ' · too wide' : ''}</b></div>`).join('')}${enough ? `<p class="note">Projected totals vary by ±${f1(sp(X.map(c => c.hp + c.ap)))} from game to game; real totals by ±${f1(sp(X.map(c => c.hs + c.as)))}. Projections should always vary less, because they’re averages.</p>` : '<p class="note">Judged after 25 games.</p>'}</div>
      <div class="card"><b>Teams and players</b>${tl.map(x => `<div class="vsm"><span>${esc(x[0])} ${x[1]} <span class="note">${x[2].m > 0 === (x[1] === 'offense') ? 'overrated' : 'underrated'}, ${x[2].n} games</span></span><b>${vsD({ dec: 1 }, x[2].m)} pts</b></div>`).join('')}${pll.map(([p, b]) => `<div class="vsm"><span>${esc(p.n)} <span class="note">${esc(p.D.lab.toLowerCase())}, ${b.n} games</span></span><b>${vsD(p.D, b.m)}</b></div>`).join('')}${tl.length + pll.length ? '<p class="note">With many teams and players checked, one or two can show up by chance.</p>' : `<p class="mut">Nothing stands out. Teams need ${VS_MIN.team} graded games and players ${VS_MIN.player}.</p>`}</div>`; }).join('');
   el.innerHTML = `${T.html}${out}${vsKnown(F)}<p class="note">This report never changes the prediction engine. An adjustment should be made only when a pattern holds over many games and also improves games it wasn’t fitted on, which is what the “newer games” check above measures.</p>`; T.bind(); }
-const vsKnown = F => F.lg === 'cfb' ? '' : `<div class="card"><b>Known NFL simulator gaps</b><p class="note">Per team, from retrospective simulations of 87 games in Weeks 9–14 of 2026. Points, total yards, passing and rushing yards matched the real averages within about 4%; these didn’t, so expect them to show up as misses.</p>${[["Penalties","3.6","6.3"],["Penalty yards","25","50"],["4th downs tried","0.6","1.4"],["Punts","4.9","3.9"],["Drives","12.1","10.9"],["Explosive plays","6.4","5.4"]]
-.map(r => `<div class="vsm"><span>${r[0]}</span><span>simulated <b>${r[1]}</b>, real <b>${r[2]}</b></span></div>`).join('')}</div>`;
+const vsKnown = F => F.lg === 'cfb' ? '' : `<div class="card"><b>Known NFL simulator gaps</b><p class="note">Per team, version 10.1 on the 87 games of Weeks 9–14 of 2026, which were not used to build it. Points, yards, penalties, penalty yards, punts, drives and explosive plays land within about 5% of the real averages. These are still off, so expect them to show up as misses.</p>${[["Field goals tried","1.9","2.15"],["4th downs tried","1.6","1.4"],["Fumbles lost","0.48","0.38"]]
+.map(r => `<div class="vsm"><span>${r[0]}</span><span>simulated <b>${r[1]}</b>, real <b>${r[2]}</b></span></div>`).join('')}<p class="note">Fourth downs were within 4% over 624 games from 2023–25. Simulations saved by earlier versions keep their original numbers.</p></div>`;
 
 // ---------- settings: automatic saving; restore ----------
 async function vsImport(d) { if (d?.app !== 'gridiron-lab' || !Array.isArray(d.sims)) throw new Error('Not a Gridiron Lab backup'); const good = s => s && isFinite(s.t) && s.st?.h && s.st?.a && Array.isArray(s.pl); let k = 0;
